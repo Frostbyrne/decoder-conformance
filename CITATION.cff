@@ -1,0 +1,11 @@
+cff-version: 1.2.0
+message: "If you use these results, repros or tools, please cite this repository."
+title: "Decoder conformance: differential testing of Rust, Go and JavaScript zstd, LZ4, xz/LZMA and brotli decoders against the C reference libraries"
+authors:
+  - name: "decoder-conformance contributors"
+repository-code: "https://github.com/Frostbyrne/decoder-conformance"
+url: "https://frostbyrne.github.io/decoder-conformance/"
+license: MIT
+version: "1.0.0"
+date-released: "2026-12-07"
+keywords: [zstd, lz4, xz, lzma, brotli, compression, differential-testing, fuzzing, conformance]

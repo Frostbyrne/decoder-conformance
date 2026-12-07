@@ -22,7 +22,7 @@ rsync -a --prune-empty-dirs \
   --include '/triage/tools/***' --include '/triage/zstd/***' --include '/triage/lz4/***' --include '/triage/xz/***' --include '/triage/brotli/***' \
   --include '/triage/*/' --include '/triage/*/Cargo.toml' --include '/triage/*/Cargo.lock' --include '/triage/*/src/***' \
   --include '/patches/***' --include '/results/' --include '/results/*.json' --include '/results/*.txt' \
-  --include '/docs/***' --include '/findings.json' --include '/tools/build_site.py' --include '/.github/***' --include '/README.md' --include '/LICENSE*' --include '/.gitignore' \
+  --include '/docs/***' --include '/findings.json' --include '/tools/build_site.py' --include '/.github/***' --include '/README.md' --include '/LICENSE*' --include '/CITATION.cff' --include '/OUTREACH.md' --include '/.gitignore' \
   --exclude '*' \
   ./ "$DST/"
 # Sanitize local absolute paths in text files.
