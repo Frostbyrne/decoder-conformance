@@ -19,3 +19,5 @@ Projects whose contribution policy bans AI-written reports are not contacted (lz
 Not contacted:
 - hasenbanck/lzma-rust2 (R1–R5): CONTRIBUTING.md says AI-written issues/PRs will be closed. Findings and repros are public in this repo.
 - Duplicates already tracked upstream (see README): no new reports filed.
+| 2026-12-07 | klauspost/compress | G2: maintainer confirmed and invited a PR → PR opened | https://github.com/klauspost/compress/pull/1387 | open |
+| 2026-12-07 | KillingSpark/zstd-rs | Z1: #140 reopened by its author; fix PR #142 by them (our patch superseded) | https://github.com/KillingSpark/zstd-rs/pull/142 | upstream fixing |
