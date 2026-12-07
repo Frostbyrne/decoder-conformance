@@ -1,8 +1,8 @@
 package main
 
 /*
-#cgo pkg-config: libzstd liblz4 liblzma libbrotlidec bzip2
-#cgo LDFLAGS: -lsnappy
+#cgo pkg-config: libzstd liblz4 liblzma libbrotlidec
+#cgo LDFLAGS: -lsnappy -lbz2
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
