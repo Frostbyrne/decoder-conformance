@@ -1,0 +1,130 @@
+From 77d508d84e7989418cab89e553ec31b7e4aca760 Mon Sep 17 00:00:00 2001
+From: Frostbyrne <660819+Frostbyrne@users.noreply.github.com>
+Date: Sun, 6 Dec 2026 22:51:07 -0600
+Subject: [PATCH] Reject frames whose Frame_Header_Descriptor reserved bit is
+ set
+
+RFC 8878 section 3.1.1.1.1.4 says the reserved bit (bit 3) of the
+Frame_Header_Descriptor must be zero and that a compliant decoder must
+ensure it is not set, since a future revision may use it for a feature
+that changes how the frame is decoded. libzstd refuses such frames with
+"Unsupported frame parameter".
+
+read_frame_header now returns
+FrameDescriptorError::ReservedBitSet when the bit is set, so every
+decoding API (FrameDecoder, StreamingDecoder, decode_all) rejects the
+frame instead of decoding it.
+
+This is the case reported in #140.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ Changelog.md                  |  1 +
+ ruzstd/src/decoding/errors.rs |  5 +++++
+ ruzstd/src/decoding/frame.rs  |  4 +++-
+ ruzstd/src/tests/mod.rs       | 32 ++++++++++++++++++++++++++++++++
+ 4 files changed, 41 insertions(+), 1 deletion(-)
+
+diff --git a/Changelog.md b/Changelog.md
+index 2f01ddc..79b3316 100644
+--- a/Changelog.md
++++ b/Changelog.md
+@@ -8,6 +8,7 @@ This document records the changes made between versions, starting with version 0
+ 
+ * Apply the per-block decoded size limit to a block's literals, including blocks with no sequences
+ * Reject a sequences section header whose Symbol_Compression_Modes sets its reserved bits
++* Reject a frame header whose Frame_Header_Descriptor sets its reserved bit
+ 
+ # After 0.9.0
+ 
+diff --git a/ruzstd/src/decoding/errors.rs b/ruzstd/src/decoding/errors.rs
+index 5639398..5d6468e 100644
+--- a/ruzstd/src/decoding/errors.rs
++++ b/ruzstd/src/decoding/errors.rs
+@@ -13,6 +13,7 @@ use std::error::Error as StdError;
+ #[non_exhaustive]
+ pub enum FrameDescriptorError {
+     InvalidFrameContentSizeFlag { got: u8 },
++    ReservedBitSet,
+ }
+ 
+ impl fmt::Display for FrameDescriptorError {
+@@ -22,6 +23,10 @@ impl fmt::Display for FrameDescriptorError {
+                 f,
+                 "Invalid Frame_Content_Size_Flag; Is: {got}, Should be one of: 0, 1, 2, 3"
+             ),
++            Self::ReservedBitSet => write!(
++                f,
++                "Reserved bit of the Frame_Header_Descriptor is set; it must be zero"
++            ),
+         }
+     }
+ }
+diff --git a/ruzstd/src/decoding/frame.rs b/ruzstd/src/decoding/frame.rs
+index 263cab5..a6637eb 100644
+--- a/ruzstd/src/decoding/frame.rs
++++ b/ruzstd/src/decoding/frame.rs
+@@ -29,6 +29,9 @@ pub fn read_frame_header(mut r: impl Read) -> Result<(FrameHeader, u8), ReadFram
+     r.read_exact(&mut buf[0..1])
+         .map_err(err::FrameDescriptorReadError)?;
+     let desc = FrameDescriptor(buf[0]);
++    if desc.reserved_flag() {
++        return Err(FrameDescriptorError::ReservedBitSet.into());
++    }
+ 
+     bytes_read += 1;
+ 
+@@ -176,7 +179,6 @@ impl FrameDescriptor {
+ 
+     /// This bit is reserved for some future feature, a compliant decoder **must ensure**
+     /// that this value is set to zero.
+-    #[expect(dead_code)]
+     pub fn reserved_flag(&self) -> bool {
+         ((self.0 >> 3) & 0x1) == 1
+     }
+diff --git a/ruzstd/src/tests/mod.rs b/ruzstd/src/tests/mod.rs
+index 3ab83b2..8455810 100644
+--- a/ruzstd/src/tests/mod.rs
++++ b/ruzstd/src/tests/mod.rs
+@@ -86,6 +86,38 @@ fn test_frame_header_reading() {
+     let (_frame, _) = frame::read_frame_header(&mut content).unwrap();
+ }
+ 
++#[test]
++fn test_frame_header_rejects_reserved_bit() {
++    use crate::decoding::errors::{FrameDecoderError, FrameDescriptorError, ReadFrameHeaderError};
++    use crate::decoding::{frame, FrameDecoder};
++
++    // Single-segment frame, Frame_Content_Size 3, one raw last block "abc".
++    let mut input = [
++        0x28, 0xb5, 0x2f, 0xfd, 0x20, 0x03, 0x19, 0x00, 0x00, b'a', b'b', b'c',
++    ];
++    let mut output = vec![0; 3];
++    assert_eq!(
++        FrameDecoder::new().decode_all(&input, &mut output).unwrap(),
++        3
++    );
++    assert_eq!(output, b"abc");
++
++    // The same frame with the reserved bit (bit 3) of the Frame_Header_Descriptor set.
++    input[4] |= 0x08;
++    assert!(matches!(
++        frame::read_frame_header(&input[..]),
++        Err(ReadFrameHeaderError::InvalidFrameDescriptor(
++            FrameDescriptorError::ReservedBitSet
++        ))
++    ));
++    assert!(matches!(
++        FrameDecoder::new().decode_all(&input, &mut output),
++        Err(FrameDecoderError::ReadFrameHeaderError(
++            ReadFrameHeaderError::InvalidFrameDescriptor(FrameDescriptorError::ReservedBitSet)
++        ))
++    ));
++}
++
+ #[test]
+ fn test_block_header_reading() {
+     use crate::decoding;
+-- 
+2.55.0
+

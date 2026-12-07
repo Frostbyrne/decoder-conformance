@@ -5,6 +5,7 @@ name: conformance
 on:
   push:
     branches: [main]
+    paths: ["rs/**", "go/**", "js/**", "fuzz/**", "gofuzz/**", "gen_*", "driver.py", "impls_extra.txt", ".github/workflows/**"]
   workflow_dispatch:
     inputs:
       fuzz_seconds:
@@ -12,6 +13,10 @@ on:
         default: "1200"
   schedule:
     - cron: "17 5 * * 1"
+
+concurrency:
+  group: conformance-${{ github.ref }}
+  cancel-in-progress: false
 
 env:
   FUZZ_SECONDS: ${{ github.event.inputs.fuzz_seconds || '1200' }}
@@ -60,6 +65,7 @@ jobs:
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
+      max-parallel: 3
       matrix:
         include:
           - { fmt: zstd,   targets: "ruzstd,structured_zstd" }
@@ -96,6 +102,7 @@ jobs:
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
+      max-parallel: 3
       matrix:
         fmt: [zstd, lz4, xz, lzma, brotli, bzip2, snappy, snappyframe]
     steps:
