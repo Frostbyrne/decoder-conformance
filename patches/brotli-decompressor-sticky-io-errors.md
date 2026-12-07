@@ -4,7 +4,7 @@ The `std::io` wrappers report a decoding error only once. `DecompressorCustomIo`
 - `Decompressor::read` returns `Ok(0)`, which is a normal end of stream, for truncated and for corrupt input;
 - `DecompressorWriter::write` returns `Ok(0)`, and `close()` and `into_inner()` report success.
 
-`read_to_end` and `io::copy` stop at the first `Err`, so they are not affected. But any caller that calls again after an error sees a short stream that looks complete. Examples are a retry loop, an adapter that logs an error and keeps reading, an async compat layer that polls again, or the pattern behind #13. This behaviour comes from the fix for #13: the panic on the second `take().unwrap()` was replaced with `unwrap_or(Ok(0))`.
+`read_to_end` and `io::copy` stop at the first `Err`, so they are not affected. But any caller that calls again after an error sees a short stream that looks complete. Examples are a retry loop, an adapter that logs an error and keeps reading, an async compat layer that polls again, or the pattern behind #13. The `unwrap_or(Ok(0))` fallback dates from commit 092aa00 (January 2023, "Fix writer close/drop both taking from the error", for #21). It replaced a panic on the second `take().unwrap()`, and that panic was also the subject of #13.
 
 Minimal repros:
 
