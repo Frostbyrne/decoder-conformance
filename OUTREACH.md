@@ -10,3 +10,12 @@ Projects whose contribution policy bans AI-written reports are not contacted (lz
 | 2026-12-07 | foliojs/brotli.js | B4 padding bits unchecked | https://github.com/foliojs/brotli.js/issues/65 | open |
 | 2026-12-07 | klauspost/compress | G2 zstd FSE final over-read rejects valid frame (patch linked) | https://github.com/klauspost/compress/issues/1386 | open |
 | 2026-12-07 | pierrec/lz4 | G3 last-token match-length nibble (patch linked) | https://github.com/pierrec/lz4/issues/328 | open |
+| 2026-12-07 | KillingSpark/zstd-rs | Z2+Z3+Z6 (patches linked) | https://github.com/KillingSpark/zstd-rs/issues/141 | open |
+| 2026-12-07 | KillingSpark/zstd-rs | Z1: comment on closed-but-unfixed #140 (patch linked) | https://github.com/KillingSpark/zstd-rs/issues/140#issuecomment-7475360704 | comment |
+| 2026-12-07 | structured-world/structured-zstd | Z5 seq modes reserved bits (patch linked) | https://github.com/structured-world/structured-zstd/issues/722 | open |
+| 2026-12-07 | gendx/lzma-rs | L2+L3 (patches linked) | https://github.com/gendx/lzma-rs/issues/124 | open |
+| 2026-12-07 | dropbox/rust-brotli-decompressor | B2 sticky I/O errors (patch linked) | https://github.com/dropbox/rust-brotli-decompressor/issues/106 | open |
+
+Not contacted:
+- hasenbanck/lzma-rust2 (R1–R5): CONTRIBUTING.md says AI-written issues/PRs will be closed. Findings and repros are public in this repo.
+- Duplicates already tracked upstream (see README): no new reports filed.

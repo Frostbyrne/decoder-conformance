@@ -13,7 +13,7 @@
    "repro": "gofuzz/finds/zstd/huf_weights_fse_straddle_min.zst",
    "hex": "28b52ffd20107d000002c10207e00f20504a4a29ffff0100",
    "report": "triage/go.md#g2-klauspost-zstd-rejects-valid-huffman-weight-fse-streams-whose-last-state-update-reads-past-the-start",
-   "upstream": "new",
+   "upstream": "compress#1386 (filed)",
    "patch": "patches/klauspost-compress-fse-final-overread.patch"
   },
   {
@@ -28,7 +28,7 @@
    "repro": "triage/lz4/legacy-then-legacy.bin",
    "hex": "02214c1802000000104102214c18020000001041",
    "report": "triage/lz4.md",
-   "upstream": "new (PR #243 covers a different legacy limit)",
+   "upstream": "#259 (filed)",
    "patch": "patches/lz4_flex-legacy-frame-boundaries.patch"
   },
   {
@@ -43,7 +43,7 @@
    "repro": "triage/lz4/legacy-zero-blocksize.bin",
    "hex": "02214c1802000000104100000000020000001042",
    "report": "triage/lz4.md",
-   "upstream": "new",
+   "upstream": "#259 (filed)",
    "patch": "patches/lz4_flex-legacy-frame-boundaries.patch"
   },
   {
@@ -58,7 +58,7 @@
    "repro": "gofuzz/finds/lz4/last_token_matchlen_nibble_min.lz4",
    "hex": "04224d186040820e0000004f61626364040004 5f 6461626364 00000000",
    "report": "triage/go.md",
-   "upstream": "new",
+   "upstream": "pierrec/lz4#328 (filed)",
    "patch": "patches/pierrec-lz4-last-token-matchlen.patch"
   },
   {
@@ -73,7 +73,7 @@
    "repro": "corpus/lz4/*._BX.lz4 (gen_corpus.sh), or the 79-byte frame in the patch's test",
    "hex": "",
    "report": "patches/lz4js-block-checksum-offset.md",
-   "upstream": "new (project unmaintained)",
+   "upstream": "lz4js#17 (filed)",
    "patch": "patches/lz4js-block-checksum-offset.patch"
   },
   {
@@ -133,7 +133,7 @@
    "repro": "triage/xz/lzma_rs_rc_first_byte_nonzero.lzma.bin",
    "hex": "",
    "report": "triage/xz.md",
-   "upstream": "new",
+   "upstream": "lzma-rs#124 (filed)",
    "patch": "patches/lzma-rs-rangecoder-init-byte.patch"
   },
   {
@@ -148,7 +148,7 @@
    "repro": "triage/xz/lzma_rs_no_eopm_unknown_size.lzma.bin",
    "hex": "",
    "report": "triage/xz.md",
-   "upstream": "new",
+   "upstream": "lzma-rs#124 (filed)",
    "patch": "patches/lzma-rs-require-end-marker.patch"
   },
   {
@@ -163,7 +163,7 @@
    "repro": "triage/zstd/huf4-stream-counts-shifted.bin",
    "hex": "",
    "report": "triage/zstd.md",
-   "upstream": "new",
+   "upstream": "zstd-rs#141 (filed)",
    "patch": "patches/ruzstd-huf4-stream-symbol-counts.patch"
   },
   {
@@ -178,7 +178,7 @@
    "repro": "triage/zstd/ruzstd-offset-beyond-window.bin",
    "hex": "",
    "report": "triage/zstd.md",
-   "upstream": "new",
+   "upstream": "zstd-rs#141 (filed)",
    "patch": "patches/ruzstd-offset-beyond-window.patch"
   },
   {
@@ -193,7 +193,7 @@
    "repro": "triage/zstd/ruzstd-fhd-reserved-bit.bin",
    "hex": "",
    "report": "triage/zstd.md",
-   "upstream": "#140 (closed, unfixed)",
+   "upstream": "#140 closed unfixed; follow-up comment posted",
    "patch": "patches/ruzstd-fhd-reserved-bit.patch"
   },
   {
@@ -208,7 +208,7 @@
    "repro": "triage/zstd/ruzstd-fcs-short.bin",
    "hex": "",
    "report": "triage/zstd.md",
-   "upstream": "new",
+   "upstream": "zstd-rs#141 (filed)",
    "patch": "patches/ruzstd-frame-content-size-check.patch"
   },
   {
@@ -223,7 +223,7 @@
    "repro": "triage/zstd/sz-seq-modes-reserved-bits.bin",
    "hex": "",
    "report": "triage/zstd.md",
-   "upstream": "new",
+   "upstream": "structured-zstd#722 (filed)",
    "patch": "patches/structured-zstd-seq-modes-reserved-bits.patch"
   },
   {
@@ -238,7 +238,7 @@
    "repro": "triage/brotli/hello_truncated.bin",
    "hex": "8f028068656c",
    "report": "triage/brotli.md",
-   "upstream": "new",
+   "upstream": "rust-brotli-decompressor#106 (filed)",
    "patch": "patches/brotli-decompressor-sticky-io-errors.patch"
   },
   {
@@ -253,7 +253,7 @@
    "repro": "triage/brotli/empty_padding_nonzero.bin",
    "hex": "0e",
    "report": "triage/brotli.md",
-   "upstream": "new",
+   "upstream": "brotli.js#65 (filed)",
    "patch": ""
   }
  ],
