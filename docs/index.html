@@ -45,7 +45,7 @@ footer { margin-top:3rem; font-size:.85rem; color:var(--muted); border-top:1px s
 <div class="stats">
 <div><b>17</b>confirmed findings</div>
 <div><b>5</b>wrong output or valid input rejected</div>
-<div><b>12</b>patches with tests</div>
+<div><b>13</b>patches with tests</div>
 <div><b>~1,900</b>reference streams</div>
 </div>
 <p>Every finding has a minimized reproducer, was checked against the C reference and the format specification, and was checked against each project's current main branch and issue tracker. <a href="https://github.com/Frostbyrne/decoder-conformance">Repository, reports, repros and patches</a>.</p>
@@ -178,7 +178,7 @@ footer { margin-top:3rem; font-size:.85rem; color:var(--muted); border-top:1px s
   <p class="impl">structured-zstd (Rust) · <span class="ver">0.4.4, main c743f3f</span> · zstd</p>
   <p>Same bug ruzstd fixed in PR #137.</p>
   
-  <p class="links"><a href="https://github.com/Frostbyrne/decoder-conformance/blob/main/triage/zstd.md">triage report</a> · repro <code>triage/zstd/sz-seq-modes-reserved-bits.bin</code> · upstream: new</p>
+  <p class="links"><a href="https://github.com/Frostbyrne/decoder-conformance/blob/main/triage/zstd.md">triage report</a> · repro <code>triage/zstd/sz-seq-modes-reserved-bits.bin</code> · <a href="https://github.com/Frostbyrne/decoder-conformance/blob/main/patches/structured-zstd-seq-modes-reserved-bits.patch">patch</a> · upstream: new</p>
 </article>
 <article class="finding sev-low" id="z6">
   <header><span class="fid">Z6</span><span class="cls cls-accepts-invalid">Accepts invalid input</span><span class="sev">low</span></header>

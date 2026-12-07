@@ -1,0 +1,173 @@
+From 94c9a0afd42ff1d71109eb22e472fa50714c83a9 Mon Sep 17 00:00:00 2001
+From: Frostbyrne <660819+Frostbyrne@users.noreply.github.com>
+Date: Mon, 7 Dec 2026 01:34:32 -0600
+Subject: [PATCH] fix(decoding): reject reserved bits in
+ Symbol_Compression_Modes
+
+The two low bits of the Symbol_Compression_Modes byte are Reserved and
+must be all-zeroes (RFC 8878 3.1.1.3.2.1). parse_from_header stored the
+byte as-is and CompressionModes only reads bits 7-2, so a block with the
+reserved bits set was decoded as if they were clear. libzstd refuses it
+as corrupted.
+
+CompressionModes::parse now returns
+SequencesHeaderParseError::ReservedBitsSet when either bit is set, at
+all three Number_of_Sequences widths; through FrameDecoderError::code()
+it maps to ErrorCode::CorruptionDetected, as upstream reports it.
+
+The repeat_after_predefined_keeps_reading_the_cache test used the modes
+byte 0xFF for "all Repeat"; it now uses 0xFC, the same modes with the
+reserved bits clear.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ zstd/src/blocks/sequence_section.rs           | 16 +++++--
+ zstd/src/decoding/errors.rs                   |  7 ++++
+ zstd/src/decoding/frame_decoder/tests.rs      | 42 +++++++++++++++++++
+ .../sequence_section_decoder/tests.rs         |  4 +-
+ 4 files changed, 64 insertions(+), 5 deletions(-)
+
+diff --git a/zstd/src/blocks/sequence_section.rs b/zstd/src/blocks/sequence_section.rs
+index 0ecd3117..1153c917 100644
+--- a/zstd/src/blocks/sequence_section.rs
++++ b/zstd/src/blocks/sequence_section.rs
+@@ -63,6 +63,16 @@ pub enum ModeType {
+ }
+ 
+ impl CompressionModes {
++    /// Parse a `Symbol_Compression_Modes` byte. Its two low bits are `Reserved`
++    /// and must be zero (RFC 8878 3.1.1.3.2.1).
++    fn parse(byte: u8) -> Result<CompressionModes, SequencesHeaderParseError> {
++        let reserved = byte & 0b11;
++        if reserved != 0 {
++            return Err(SequencesHeaderParseError::ReservedBitsSet { got: reserved });
++        }
++        Ok(CompressionModes(byte))
++    }
++
+     /// Deserialize a two bit mode value into a [ModeType]
+     pub fn decode_mode(m: u8) -> ModeType {
+         match m {
+@@ -127,7 +137,7 @@ impl SequencesHeader {
+                     });
+                 }
+                 self.num_sequences = u32::from(source[0]);
+-                self.modes = Some(CompressionModes(source[1]));
++                self.modes = Some(CompressionModes::parse(source[1])?);
+                 bytes_read += 2;
+             }
+             128..=254 => {
+@@ -146,7 +156,7 @@ impl SequencesHeader {
+                             got: source.len(),
+                         });
+                     }
+-                    self.modes = Some(CompressionModes(source[2]));
++                    self.modes = Some(CompressionModes::parse(source[2])?);
+                     bytes_read += 1;
+                 }
+             }
+@@ -158,7 +168,7 @@ impl SequencesHeader {
+                     });
+                 }
+                 self.num_sequences = u32::from(source[1]) + (u32::from(source[2]) << 8) + 0x7F00;
+-                self.modes = Some(CompressionModes(source[3]));
++                self.modes = Some(CompressionModes::parse(source[3])?);
+                 bytes_read += 4;
+             }
+         }
+diff --git a/zstd/src/decoding/errors.rs b/zstd/src/decoding/errors.rs
+index 3b547d4a..b3234053 100644
+--- a/zstd/src/decoding/errors.rs
++++ b/zstd/src/decoding/errors.rs
+@@ -1597,6 +1597,7 @@ impl core::fmt::Display for LiteralsSectionType {
+ #[non_exhaustive]
+ pub enum SequencesHeaderParseError {
+     NotEnoughBytes { need_at_least: u8, got: usize },
++    ReservedBitsSet { got: u8 },
+ }
+ 
+ #[cfg(feature = "std")]
+@@ -1611,6 +1612,12 @@ impl core::fmt::Display for SequencesHeaderParseError {
+                     "source must have at least {need_at_least} bytes to parse header; got {got} bytes",
+                 )
+             }
++            SequencesHeaderParseError::ReservedBitsSet { got } => {
++                write!(
++                    f,
++                    "reserved bits of Symbol_Compression_Modes must be zero; got {got:#04b}",
++                )
++            }
+         }
+     }
+ }
+diff --git a/zstd/src/decoding/frame_decoder/tests.rs b/zstd/src/decoding/frame_decoder/tests.rs
+index 486df318..b0e68a39 100644
+--- a/zstd/src/decoding/frame_decoder/tests.rs
++++ b/zstd/src/decoding/frame_decoder/tests.rs
+@@ -3905,6 +3905,48 @@ fn every_decode_entry_point_refuses_the_reserved_descriptor_bit() {
+     assert_eq!(decoded, [0xAA, 0xBB, 0xCC]);
+ }
+ 
++/// RFC 8878 3.1.1.3.2.1: the two low bits of Symbol_Compression_Modes are
++/// Reserved and must be zero; upstream refuses a block that sets them as
++/// corrupted. The same frame with the bits clear decodes, so the refusal is
++/// the bits and nothing else.
++#[test]
++fn reserved_symbol_compression_modes_bits_are_refused() {
++    use crate::decoding::errors::{ErrorCode, SequencesHeaderParseError};
++
++    // `abcdefgh_` three times, from `zstd -19 --no-check`: a single-segment
++    // frame whose compressed block holds 10 raw literals and one sequence.
++    // Byte 21 is Symbol_Compression_Modes.
++    let clean = [
++        0x28, 0xB5, 0x2F, 0xFD, 0x20, 0x1B, 0x85, 0x00, 0x00, 0x50, 0x61, 0x62, 0x63, 0x64, 0x65,
++        0x66, 0x67, 0x68, 0x5F, 0x61, 0x01, 0x00, 0x9C, 0x0B, 0x12,
++    ];
++    let mut out = [0u8; 64];
++    let written = FrameDecoder::new().decode_all(&clean, &mut out).unwrap();
++    assert_eq!(&out[..written], b"abcdefgh_abcdefgh_abcdefgh_");
++
++    for reserved in [0b01, 0b10, 0b11] {
++        let mut frame = clean;
++        frame[21] |= reserved;
++        let err = FrameDecoder::new()
++            .decode_all(&frame, &mut out)
++            .unwrap_err();
++        assert!(
++            matches!(
++                err,
++                FrameDecoderError::FailedToReadBlockBody(
++                    DecodeBlockContentError::DecompressBlockError(
++                        DecompressBlockError::SequencesHeaderParseError(
++                            SequencesHeaderParseError::ReservedBitsSet { got }
++                        )
++                    )
++                ) if got == reserved
++            ),
++            "modes {reserved:#04b}: {err:?}"
++        );
++        assert_eq!(err.code(), ErrorCode::CorruptionDetected);
++    }
++}
++
+ /// A frame with no declared size whose window descriptor names `1 << log`
+ /// bytes, carrying one raw block of `abc`.
+ fn frame_with_window_log(log: u8) -> Vec<u8> {
+diff --git a/zstd/src/decoding/sequence_section_decoder/tests.rs b/zstd/src/decoding/sequence_section_decoder/tests.rs
+index cfc0db90..6623c114 100644
+--- a/zstd/src/decoding/sequence_section_decoder/tests.rs
++++ b/zstd/src/decoding/sequence_section_decoder/tests.rs
+@@ -666,8 +666,8 @@ mod predefined_table_source_tests {
+         maybe_update_fse_tables(&predefined, &[], &mut fse).unwrap();
+ 
+         let mut repeat = SequencesHeader::new();
+-        // Modes byte `0xFF`: LL, OF and ML all Repeat.
+-        repeat.parse_from_header(&[0x01, 0xFF]).unwrap();
++        // Modes byte `0xFC`: LL, OF and ML all Repeat.
++        repeat.parse_from_header(&[0x01, 0xFC]).unwrap();
+         maybe_update_fse_tables(&repeat, &[], &mut fse).unwrap();
+ 
+         assert!(core::ptr::eq(fse.ll_table(None), predefined_ll_table()));
+-- 
+2.55.0
+

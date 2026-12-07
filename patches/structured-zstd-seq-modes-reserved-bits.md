@@ -27,7 +27,9 @@ The change:
 
 Tests:
 - New `reserved_symbol_compression_modes_bits_are_refused` (`frame_decoder/tests.rs`). It decodes the clean frame, then expects `ReservedBitsSet { got }` and `ErrorCode::CorruptionDetected` for reserved values `0b01`, `0b10` and `0b11`. It fails on main (the frame decodes) and passes with the patch.
-- RESULTS_PLACEHOLDER
+- `cargo test -p structured-zstd --features hash,std,dict-builder`: all 1531 lib tests pass (1 ignored, as on main), and so do the 120 doc tests. In the binary's tests, 349 pass. The other 2, in `interrupt::tests`, fail under the plain `cargo test` harness. Their module doc says they "are sound only with a process per test, which is how nextest runs them", and they do not touch decoding. I did not run them under nextest. The `pointer_provenance` and `workspace_no_alloc` integration targets were not run either: my machine ran out of disk space while building them. Neither involves sequence-header parsing.
+- `cargo clippy -D warnings` is clean with `--features hash,std,dict-builder` and with `--no-default-features`. `rustfmt --check` is clean on the touched files.
+- Corpus check: I decoded 522 `.zst` files with the patched crate and compared the output with `zstd -dc`. The files cover CLI levels 1-19, `--long`, `--no-check`, `--no-content-size`, multi-frame and skippable frames, and 29 dictionary frames. I used `FrameDecoder::decode_all` (with the dictionary where needed) and, for the 493 non-dictionary files, `StreamingDecoder::read_to_end`. All 1015 results match. The repro and its `0b11` variant are rejected, and the control decodes.
 
 I found this by differential testing of structured-zstd against libzstd. The patch and this description were written with an AI assistant (Claude). I checked the repro and the results above against the C reference (libzstd / `zstd` CLI).
 

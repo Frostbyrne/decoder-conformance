@@ -7,7 +7,7 @@ reproducer and was checked against the reference decoder.
 
 **Write-up:** https://frostbyrne.github.io/decoder-conformance/
 
-**17 confirmed findings, 12 with ready-to-apply patches** (in [`patches/`](patches/)).
+**17 confirmed findings, 13 with ready-to-apply patches** (in [`patches/`](patches/)).
 None has been submitted upstream from here. Maintainers and users are welcome to take any patch; see
 [How to use these results](#how-to-use-these-results).
 
@@ -30,7 +30,7 @@ None has been submitted upstream from here. Maintainers and users are welcome to
 | Z1 | ruzstd (Rust) 0.9.1, master | Accepts invalid input | low | Frame header reserved bit never checked ([details](triage/zstd.md)) | `triage/zstd/ruzstd-fhd-reserved-bit.bin` | [patch](patches/ruzstd-fhd-reserved-bit.patch) |
 | Z2 | ruzstd (Rust) 0.9.1, master 881ce5d | Accepts invalid input | low | 4-stream Huffman literals: per-stream symbol counts not enforced ([details](triage/zstd.md)) | `triage/zstd/huf4-stream-counts-shifted.bin` | [patch](patches/ruzstd-huf4-stream-symbol-counts.patch) |
 | Z3 | ruzstd (Rust) 0.9.1, master | Accepts invalid input | low | Match offsets not checked against Window_Size; result depends on which API is used ([details](triage/zstd.md)) | `triage/zstd/ruzstd-offset-beyond-window.bin` | [patch](patches/ruzstd-offset-beyond-window.patch) |
-| Z5 | structured-zstd (Rust) 0.4.4, main c743f3f | Accepts invalid input | low | Symbol_Compression_Modes reserved bits not checked ([details](triage/zstd.md)) | `triage/zstd/sz-seq-modes-reserved-bits.bin` | — |
+| Z5 | structured-zstd (Rust) 0.4.4, main c743f3f | Accepts invalid input | low | Symbol_Compression_Modes reserved bits not checked ([details](triage/zstd.md)) | `triage/zstd/sz-seq-modes-reserved-bits.bin` | [patch](patches/structured-zstd-seq-modes-reserved-bits.patch) |
 | Z6 | ruzstd (Rust) 0.9.1, master | Accepts invalid input | low | Declared Frame_Content_Size never compared with decoded size ([details](triage/zstd.md)) | `triage/zstd/ruzstd-fcs-short.bin` | [patch](patches/ruzstd-frame-content-size-check.patch) |
 
 Already reported upstream (confirmed, not counted above):
