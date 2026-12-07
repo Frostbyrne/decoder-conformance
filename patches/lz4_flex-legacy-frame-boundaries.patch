@@ -1,0 +1,189 @@
+From d57c2b536575b006e009078aad3b2e51c2e59c34 Mon Sep 17 00:00:00 2001
+From: Frostbyrne <660819+Frostbyrne@users.noreply.github.com>
+Date: Sun, 6 Dec 2026 22:21:04 -0600
+Subject: [PATCH] Handle legacy frame boundaries like the reference decoder
+
+A legacy frame has no EndMark and no uncompressed blocks. It ends at EOF,
+or when the value read in place of a block size is too large to be one
+(above LZ4_COMPRESSBOUND(8 MiB)); that value is then the magic number of
+the next frame. This is what the frame format description says and what
+lz4io.c does.
+
+FrameDecoder parsed legacy block sizes with the modern-frame rules:
+- the magic number of a following frame was read as a block size, so any
+  frame after a legacy frame failed with BlockTooBig;
+- a size of 0 was taken as an EndMark, silently dropping the rest of the
+  input;
+- a size with the high bit set was taken as an uncompressed block, and
+  raw bytes were copied to the output.
+
+Now a size above the bound ends the legacy frame, and its bytes are used
+as the next frame's magic number. A size of 0 is an error. The 8 MiB
+per-block check is unchanged (see #243).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_018R3GxQEYcHGCCcYTEXS6XR
+---
+ src/frame/decompress.rs | 38 ++++++++++++++++++++---
+ tests/tests.rs          | 68 +++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 101 insertions(+), 5 deletions(-)
+
+diff --git a/src/frame/decompress.rs b/src/frame/decompress.rs
+index 30859f5..73e0288 100644
+--- a/src/frame/decompress.rs
++++ b/src/frame/decompress.rs
+@@ -16,6 +16,9 @@ use crate::{
+     sink::{vec_sink_for_decompression, SliceSink},
+ };
+ 
++/// Largest compressed block in a legacy frame: `LZ4_COMPRESSBOUND(8 MiB)`.
++const LEGACY_MAX_COMPRESSED_BLOCK_SIZE: usize = 8 * 1024 * 1024 + 8 * 1024 * 1024 / 255 + 16;
++
+ /// A reader for decompressing the LZ4 frame format
+ ///
+ /// This Decoder wraps any other reader that implements `io::Read`.
+@@ -69,6 +72,9 @@ pub struct FrameDecoder<R: io::Read> {
+     dst_start: usize,
+     /// Index into dst: ending point of bytes not yet read by caller.
+     dst_end: usize,
++    /// The magic number of the next frame, if the end of a legacy frame was detected by
++    /// reading it in place of a block size.
++    pending_magic: Option<[u8; MAGIC_NUMBER_SIZE]>,
+ }
+ 
+ impl<R: io::Read> FrameDecoder<R> {
+@@ -85,6 +91,7 @@ impl<R: io::Read> FrameDecoder<R> {
+             current_frame_info: None,
+             content_hasher: XxHash32::with_seed(0),
+             content_len: 0,
++            pending_magic: None,
+         }
+     }
+ 
+@@ -109,10 +116,14 @@ impl<R: io::Read> FrameDecoder<R> {
+     fn read_frame_info(&mut self) -> Result<usize, io::Error> {
+         let mut buffer = [0u8; MAX_FRAME_INFO_SIZE];
+ 
+-        match self.r.read(&mut buffer[..MAGIC_NUMBER_SIZE])? {
+-            0 => return Ok(0),
+-            MAGIC_NUMBER_SIZE => (),
+-            read => self.r.read_exact(&mut buffer[read..MAGIC_NUMBER_SIZE])?,
++        if let Some(magic) = self.pending_magic.take() {
++            buffer[..MAGIC_NUMBER_SIZE].copy_from_slice(&magic);
++        } else {
++            match self.r.read(&mut buffer[..MAGIC_NUMBER_SIZE])? {
++                0 => return Ok(0),
++                MAGIC_NUMBER_SIZE => (),
++                read => self.r.read_exact(&mut buffer[read..MAGIC_NUMBER_SIZE])?,
++            }
+         }
+ 
+         if u32::from_le_bytes(buffer[0..MAGIC_NUMBER_SIZE].try_into().unwrap())
+@@ -237,7 +248,24 @@ impl<R: io::Read> FrameDecoder<R> {
+                     return Err(err);
+                 }
+             }
+-            BlockInfo::read(&buffer)?
++            if frame_info.legacy_frame {
++                // Legacy frames have no EndMark and no uncompressed blocks: every block size
++                // is a compressed size. The frame ends at EOF, or when the value read is too
++                // large to be a block size, in which case it is the magic number of the next
++                // frame (see "Legacy frame" in the LZ4 Frame format and `lz4io.c`).
++                let size = u32::from_le_bytes(buffer);
++                if size as usize > LEGACY_MAX_COMPRESSED_BLOCK_SIZE {
++                    self.pending_magic = Some(buffer);
++                    self.current_frame_info = None;
++                    return Ok(0);
++                }
++                if size == 0 {
++                    return Err(Error::InvalidBlockInfo.into());
++                }
++                BlockInfo::Compressed(size)
++            } else {
++                BlockInfo::read(&buffer)?
++            }
+         };
+         match block_info {
+             BlockInfo::Uncompressed(len) => {
+diff --git a/tests/tests.rs b/tests/tests.rs
+index c799ec4..45cec10 100644
+--- a/tests/tests.rs
++++ b/tests/tests.rs
+@@ -780,6 +780,74 @@ mod frame {
+         let uncompressed = lz4_flex_frame_decompress(DECOMPRESSION10MB_LEGACY).unwrap();
+         assert_eq!(uncompressed, COMPRESSION10MB);
+     }
++
++    const LEGACY_MAGIC: [u8; 4] = [0x02, 0x21, 0x4c, 0x18];
++    // A legacy block: size 2, then one token with a single literal.
++    const LEGACY_BLOCK_A: [u8; 6] = [0x02, 0x00, 0x00, 0x00, 0x10, b'A'];
++    const LEGACY_BLOCK_B: [u8; 6] = [0x02, 0x00, 0x00, 0x00, 0x10, b'B'];
++
++    fn read_frames(input: &[u8], frames: usize) -> Vec<std::io::Result<Vec<u8>>> {
++        let mut dec = lz4_flex::frame::FrameDecoder::new(input);
++        (0..frames)
++            .map(|_| {
++                let mut out = Vec::new();
++                dec.read_to_end(&mut out).map(|_| out)
++            })
++            .collect()
++    }
++
++    #[test]
++    fn legacy_frame_followed_by_legacy_frame() {
++        // A legacy frame ends where the next frame's magic number is found in place of a
++        // block size, as in the reference `lz4` CLI.
++        let input = [
++            &LEGACY_MAGIC[..],
++            &LEGACY_BLOCK_A,
++            &LEGACY_MAGIC,
++            &LEGACY_BLOCK_B,
++        ]
++        .concat();
++        let frames = read_frames(&input, 3);
++        assert_eq!(frames[0].as_ref().unwrap(), b"A");
++        assert_eq!(frames[1].as_ref().unwrap(), b"B");
++        assert_eq!(frames[2].as_ref().unwrap(), b"");
++    }
++
++    #[test]
++    fn legacy_frame_followed_by_modern_frame() {
++        let mut enc = lz4_flex::frame::FrameEncoder::new(Vec::new());
++        enc.write_all(COMPRESSION1K).unwrap();
++        let modern = enc.finish().unwrap();
++        let input = [&LEGACY_MAGIC[..], &LEGACY_BLOCK_A, &LEGACY_BLOCK_B, &modern].concat();
++        let frames = read_frames(&input, 2);
++        assert_eq!(frames[0].as_ref().unwrap(), b"AB");
++        assert_eq!(frames[1].as_ref().unwrap(), COMPRESSION1K);
++    }
++
++    #[test]
++    fn legacy_frame_followed_by_garbage() {
++        // A value that is too large to be a block size ends the legacy frame. If it is not a
++        // magic number, reading the next frame fails.
++        let garbage = [0x04, 0x00, 0x00, 0x80, 1, 2, 3, 4];
++        let input = [&LEGACY_MAGIC[..], &LEGACY_BLOCK_A, &garbage].concat();
++        let frames = read_frames(&input, 2);
++        assert_eq!(frames[0].as_ref().unwrap(), b"A");
++        assert!(frames[1].is_err());
++    }
++
++    #[test]
++    fn legacy_frame_zero_block_size_is_an_error() {
++        // Legacy frames have no EndMark, so a block size of 0 is invalid rather than the end
++        // of the frame.
++        let input = [
++            &LEGACY_MAGIC[..],
++            &LEGACY_BLOCK_A,
++            &[0, 0, 0, 0],
++            &LEGACY_BLOCK_B,
++        ]
++        .concat();
++        assert!(lz4_flex_frame_decompress(&input).is_err());
++    }
+ }
+ 
+ #[cfg(test)]
+-- 
+2.55.0
+

@@ -1,0 +1,14 @@
+target/
+node_modules/
+__pycache__/
+.cargo/
+inputs/
+corpus/
+third_party/
+scratch/
+logs/
+go/dec
+gofuzz/gofuzz
+gofuzz/gofuzz.min
+gofuzz/raw/
+gofuzz/seeds/

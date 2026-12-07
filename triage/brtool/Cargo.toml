@@ -1,0 +1,13 @@
+[package]
+name = "brtool"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+brotli-decompressor = "6.4.2"
+brotlic = "0.8.4"
+
+[profile.release]
+debug = 1
+overflow-checks = true
+debug-assertions = true

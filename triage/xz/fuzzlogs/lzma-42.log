@@ -1,0 +1,8 @@
+lzma_rs_lzma         rejects_valid   ref Ok(127 bytes) vs tgt Err(LzmaError("Found end-of-stream marker but more bytes are available")) -> fuzz/finds/lzma/lzma_rs_lzma-rejects_valid-42-17.bin
+lzma_rs_lzma         accepts_invalid ref Err(lzma data error) vs tgt Ok(131073 bytes) -> fuzz/finds/lzma/lzma_rs_lzma-accepts_invalid-42-96.bin
+lzma_rust2_lzma      accepts_invalid ref Err(lzma data error) vs tgt Ok(1 bytes) -> fuzz/finds/lzma/lzma_rust2_lzma-accepts_invalid-42-102.bin
+lzma_rs_lzma         accepts_invalid ref Err(premature eof) vs tgt Ok(4 bytes) -> fuzz/finds/lzma/lzma_rs_lzma-accepts_invalid-42-300.bin
+lzma_rust2_lzma      accepts_invalid ref Err(stream/file format not recognized) vs tgt Ok(8 bytes) -> fuzz/finds/lzma/lzma_rust2_lzma-accepts_invalid-42-302.bin
+lzma_rust2_lzma      rejects_valid   ref Ok(2 bytes) vs tgt Err(Custom { kind: OutOfMemory, error: "needed memory too big for mem_limit_kb" }) -> fuzz/finds/lzma/lzma_rust2_lzma-rejects_valid-42-416.bin
+lzma_rust2_lzma      rejects_valid   ref Ok(8 bytes) vs tgt Err(Custom { kind: InvalidInput, error: "dict size too large" }) -> fuzz/finds/lzma/lzma_rust2_lzma-rejects_valid-42-1277.bin
+lzma_rs_lzma         accepts_invalid ref Err(stream/file format not recognized) vs tgt Ok(1 bytes) -> fuzz/finds/lzma/lzma_rs_lzma-accepts_invalid-42-1485.bin

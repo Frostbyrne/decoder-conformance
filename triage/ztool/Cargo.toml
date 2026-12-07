@@ -1,0 +1,16 @@
+[package]
+name = "ztool"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+ruzstd = "=0.9.1"
+structured-zstd = "=0.4.4"
+ruzstd_main = { package = "ruzstd", path = "../../third_party/ruzstd-main/ruzstd" }
+structured_zstd_main = { package = "structured-zstd", path = "../../third_party/structured-zstd-main/zstd" }
+zstd = "0.14.5"
+
+[profile.release]
+debug = 1
+overflow-checks = true
+debug-assertions = true

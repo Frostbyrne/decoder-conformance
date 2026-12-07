@@ -1,0 +1,6 @@
+lzma_rs_xz           rejects_valid   ref Ok(1026 bytes) vs tgt Err(XzError("Unexpected data after last XZ block")) -> fuzz/finds/xz/lzma_rs_xz-rejects_valid-33-22.bin
+lzma_rs_xz           rejects_valid   ref Ok(136 bytes) vs tgt Err(XzError("Unknown filter id 4")) -> fuzz/finds/xz/lzma_rs_xz-rejects_valid-33-33.bin
+lzma_rs_xz           rejects_valid   ref Ok(65542 bytes) vs tgt Err(XzError("Unsupported SHA-256 checksum (not yet implemented)")) -> fuzz/finds/xz/lzma_rs_xz-rejects_valid-33-148.bin
+lzma_rs_xz           accepts_invalid ref Err(lzma data error) vs tgt Ok(255 bytes) -> fuzz/finds/xz/lzma_rs_xz-accepts_invalid-33-839.bin
+lzma_rs_xz           panic           attempt to add with overflow -> fuzz/finds/xz/lzma_rs_xz-panic-33-21035.bin
+lzma_rust2_xz        accepts_invalid ref Err(lzma data error) vs tgt Ok(1 bytes) -> fuzz/finds/xz/lzma_rust2_xz-accepts_invalid-33-89449.bin

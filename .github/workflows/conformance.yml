@@ -1,0 +1,127 @@
+name: conformance
+# Valid-stream conformance of every decoder over a regenerated reference corpus, plus
+# time-boxed differential fuzzing against the C reference libraries. New divergences are
+# uploaded as artifacts; known ones are triaged in triage/*.md.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      fuzz_seconds:
+        description: "Fuzzing time per format (seconds)"
+        default: "1200"
+  schedule:
+    - cron: "17 5 * * 1"
+
+env:
+  FUZZ_SECONDS: ${{ github.event.inputs.fuzz_seconds || '1200' }}
+
+jobs:
+  corpus:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Reference encoders
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq zstd lz4 xz-utils brotli
+          zstd --version; lz4 --version | head -1; xz --version | head -1; brotli --version
+      - name: Generate inputs and reference corpus
+        run: python3 gen_inputs.py && ./gen_corpus.sh && for d in corpus/*; do echo "$d $(ls $d | wc -l)"; done
+      - uses: actions/upload-artifact@v4
+        with: { name: corpus, path: corpus/, retention-days: 7 }
+
+  valid-streams:
+    needs: corpus
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: corpus, path: corpus }
+      - name: Inputs
+        run: python3 gen_inputs.py
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-go@v5
+        with: { go-version-file: go/go.mod }
+      - uses: actions/setup-node@v4
+        with: { node-version: "22" }
+      - name: Build harnesses
+        run: |
+          (cd rs && cargo build --release -q)
+          (cd go && go build -o dec .)
+          (cd js && npm ci --silent)
+      - name: Run all decoders over the corpus
+        run: ./driver.py | tee results/ci_summary.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: valid-stream-results, path: results/ }
+
+  rust-differential-fuzz:
+    needs: corpus
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { fmt: zstd,   targets: "ruzstd,structured_zstd" }
+          - { fmt: lz4,    targets: "lz4_flex" }
+          - { fmt: xz,     targets: "lzma_rs_xz,lzma_rust2_xz" }
+          - { fmt: lzma,   targets: "lzma_rs_lzma,lzma_rust2_lzma" }
+          - { fmt: brotli, targets: "brotli_decompressor" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: corpus, path: corpus }
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build
+        run: cd fuzz && cargo build --release -q
+      - name: Fuzz (${{ matrix.fmt }})
+        run: |
+          rm -rf fuzz/finds
+          seeds=$(find corpus/${{ matrix.fmt }} -type f -size -200k ! -name '*.dict.zst' | sort)
+          for s in 1 2 3 4; do
+            timeout "$FUZZ_SECONDS" fuzz/target/release/dfuzz ${{ matrix.fmt }} ${{ matrix.targets }} 1000000000 $((RANDOM*2+1)) $seeds > fuzz-$s.log 2>&1 &
+          done
+          wait || true
+          cat fuzz-*.log | sort -u | head -200
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rust-finds-${{ matrix.fmt }}
+          if-no-files-found: ignore
+          path: |
+            fuzz/finds/
+            fuzz-*.log
+
+  go-differential-fuzz:
+    needs: corpus
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        fmt: [zstd, lz4, xz, lzma, brotli, bzip2, snappy, snappyframe]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: corpus, path: corpus }
+      - uses: actions/setup-go@v5
+        with: { go-version-file: gofuzz/go.mod }
+      - name: C reference libraries
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq libzstd-dev liblz4-dev liblzma-dev libbrotli-dev libbz2-dev libsnappy-dev bzip2
+      - name: Build and make seeds
+        run: |
+          python3 gen_inputs.py
+          cd gofuzz && go build -o gofuzz . && mkdir -p seeds/snappy seeds/snappyframe seeds/bzip2 raw/${{ matrix.fmt }}
+          go run ./genseeds ../inputs seeds
+          for f in ../inputs/*; do b=$(basename $f); head -c 600000 $f | bzip2 -1 > seeds/bzip2/$b.1.bz2; head -c 600000 $f | bzip2 -9 > seeds/bzip2/$b.9.bz2; done
+      - name: Fuzz (${{ matrix.fmt }})
+        run: |
+          cd gofuzz
+          for s in 1 2 3 4; do ./run.sh ${{ matrix.fmt }} "$FUZZ_SECONDS" $((RANDOM*2+1)) & done
+          wait || true
+          sort -u logs/${{ matrix.fmt }}.log | head -200 || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: go-finds-${{ matrix.fmt }}
+          if-no-files-found: ignore
+          path: |
+            gofuzz/raw/
+            gofuzz/logs/

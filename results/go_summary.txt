@@ -1,0 +1,62 @@
+klauspost_zstd     {'OK': 522}
+klauspost_zstd_all {'OK': 522}
+pierrec_lz4        {'OK': 406}
+ulikunitz_xz       {'OK': 263, 'ERROR': 56}
+    ERROR   bin_lowent.__delta=dist=4___lzma2.xz          ERR xz: unsupported filter count
+    ERROR   bin_lowent.__x86___lzma2.xz                   ERR xz: unsupported filter count
+    ERROR   longrep_9m.__delta=dist=4___lzma2.xz          ERR xz: unsupported filter count
+    ERROR   longrep_9m.__x86___lzma2.xz                   ERR xz: unsupported filter count
+    ERROR   mixed.__delta=dist=4___lzma2.xz               ERR xz: unsupported filter count
+    ERROR   mixed.__x86___lzma2.xz                        ERR xz: unsupported filter count
+    ERROR   one.__delta=dist=4___lzma2.xz                 ERR xz: unsupported filter count
+    ERROR   one.__x86___lzma2.xz                          ERR xz: unsupported filter count
+    ERROR   periodic.__delta=dist=4___lzma2.xz            ERR xz: unsupported filter count
+    ERROR   periodic.__x86___lzma2.xz                     ERR xz: unsupported filter count
+    ERROR   rand_3m.__delta=dist=4___lzma2.xz             ERR xz: unsupported filter count
+    ERROR   rand_3m.__x86___lzma2.xz                      ERR xz: unsupported filter count
+    ERROR   rand_64k.__delta=dist=4___lzma2.xz            ERR xz: unsupported filter count
+    ERROR   rand_64k.__x86___lzma2.xz                     ERR xz: unsupported filter count
+    ERROR   sz_1.__delta=dist=4___lzma2.xz                ERR xz: unsupported filter count
+    ERROR   sz_1.__x86___lzma2.xz                         ERR xz: unsupported filter count
+    ERROR   sz_1023.__delta=dist=4___lzma2.xz             ERR xz: unsupported filter count
+    ERROR   sz_1023.__x86___lzma2.xz                      ERR xz: unsupported filter count
+    ERROR   sz_1024.__delta=dist=4___lzma2.xz             ERR xz: unsupported filter count
+    ERROR   sz_1024.__x86___lzma2.xz                      ERR xz: unsupported filter count
+    ERROR   sz_127.__delta=dist=4___lzma2.xz              ERR xz: unsupported filter count
+    ERROR   sz_127.__x86___lzma2.xz                       ERR xz: unsupported filter count
+    ERROR   sz_128.__delta=dist=4___lzma2.xz              ERR xz: unsupported filter count
+    ERROR   sz_128.__x86___lzma2.xz                       ERR xz: unsupported filter count
+    ERROR   sz_129.__delta=dist=4___lzma2.xz              ERR xz: unsupported filter count
+    ERROR   sz_129.__x86___lzma2.xz                       ERR xz: unsupported filter count
+    ERROR   sz_131071.__delta=dist=4___lzma2.xz           ERR xz: unsupported filter count
+    ERROR   sz_131071.__x86___lzma2.xz                    ERR xz: unsupported filter count
+    ERROR   sz_131072.__delta=dist=4___lzma2.xz           ERR xz: unsupported filter count
+    ERROR   sz_131072.__x86___lzma2.xz                    ERR xz: unsupported filter count
+    ERROR   sz_131073.__delta=dist=4___lzma2.xz           ERR xz: unsupported filter count
+    ERROR   sz_131073.__x86___lzma2.xz                    ERR xz: unsupported filter count
+    ERROR   sz_2.__delta=dist=4___lzma2.xz                ERR xz: unsupported filter count
+    ERROR   sz_2.__x86___lzma2.xz                         ERR xz: unsupported filter count
+    ERROR   sz_255.__delta=dist=4___lzma2.xz              ERR xz: unsupported filter count
+    ERROR   sz_255.__x86___lzma2.xz                       ERR xz: unsupported filter count
+    ERROR   sz_256.__delta=dist=4___lzma2.xz              ERR xz: unsupported filter count
+    ERROR   sz_256.__x86___lzma2.xz                       ERR xz: unsupported filter count
+    ERROR   sz_3.__delta=dist=4___lzma2.xz                ERR xz: unsupported filter count
+    ERROR   sz_3.__x86___lzma2.xz                         ERR xz: unsupported filter count
+    ERROR   sz_4.__delta=dist=4___lzma2.xz                ERR xz: unsupported filter count
+    ERROR   sz_4.__x86___lzma2.xz                         ERR xz: unsupported filter count
+    ERROR   sz_65535.__delta=dist=4___lzma2.xz            ERR xz: unsupported filter count
+    ERROR   sz_65535.__x86___lzma2.xz                     ERR xz: unsupported filter count
+    ERROR   sz_65536.__delta=dist=4___lzma2.xz            ERR xz: unsupported filter count
+    ERROR   sz_65536.__x86___lzma2.xz                     ERR xz: unsupported filter count
+    ERROR   sz_65537.__delta=dist=4___lzma2.xz            ERR xz: unsupported filter count
+    ERROR   sz_65537.__x86___lzma2.xz                     ERR xz: unsupported filter count
+    ERROR   sz_7.__delta=dist=4___lzma2.xz                ERR xz: unsupported filter count
+    ERROR   sz_7.__x86___lzma2.xz                         ERR xz: unsupported filter count
+    ERROR   sz_8.__delta=dist=4___lzma2.xz                ERR xz: unsupported filter count
+    ERROR   sz_8.__x86___lzma2.xz                         ERR xz: unsupported filter count
+    ERROR   text_2m.__delta=dist=4___lzma2.xz             ERR xz: unsupported filter count
+    ERROR   text_2m.__x86___lzma2.xz                      ERR xz: unsupported filter count
+    ERROR   zeros_1m.__delta=dist=4___lzma2.xz            ERR xz: unsupported filter count
+    ERROR   zeros_1m.__x86___lzma2.xz                     ERR xz: unsupported filter count
+ulikunitz_lzma     {'OK': 174}
+andybalholm_brotli {'OK': 435}

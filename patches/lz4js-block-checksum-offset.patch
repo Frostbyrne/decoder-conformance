@@ -1,0 +1,83 @@
+From 618b0eb46ce4bd94fb4bd484c5d42810d254a38b Mon Sep 17 00:00:00 2001
+From: Frostbyrne <660819+Frostbyrne@users.noreply.github.com>
+Date: Sun, 6 Dec 2026 22:37:37 -0600
+Subject: [PATCH] Read the block checksum after the block data
+
+In the LZ4 frame format the optional 4-byte block checksum follows the
+block data. decompressFrame skipped it before the data, so every block of
+a frame with the block-checksum flag set (lz4 -BX) was decoded from the
+wrong offset. The result was wrong output, or an error, with no
+indication of the cause.
+
+Skip the checksum after the block instead, and add a test with a frame
+produced by lz4 -BX.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ lz4.js            | 11 ++++++-----
+ test/cases/lz4.js | 20 ++++++++++++++++++++
+ 2 files changed, 26 insertions(+), 5 deletions(-)
+
+diff --git a/lz4.js b/lz4.js
+index fed1818..8441140 100644
+--- a/lz4.js
++++ b/lz4.js
+@@ -441,11 +441,6 @@ exports.decompressFrame = function decompressFrame (src, dst) {
+       break;
+     }
+ 
+-    if (useBlockSum) {
+-      // TODO: read block checksum
+-      sIndex += 4;
+-    }
+-
+     // Check if block is compressed
+     if ((compSize & bsUncompressed) !== 0) {
+       // Mask off the 'uncompressed' bit
+@@ -460,6 +455,12 @@ exports.decompressFrame = function decompressFrame (src, dst) {
+       dIndex = exports.decompressBlock(src, dst, sIndex, compSize, dIndex);
+       sIndex += compSize;
+     }
++
++    // The block checksum, if present, follows the block data.
++    if (useBlockSum) {
++      // TODO: verify block checksum
++      sIndex += 4;
++    }
+   }
+ 
+   if (useContentSum) {
+diff --git a/test/cases/lz4.js b/test/cases/lz4.js
+index b24e03f..4c09d2d 100644
+--- a/test/cases/lz4.js
++++ b/test/cases/lz4.js
+@@ -25,6 +25,26 @@ function byteArray (arg) {
+ 
+ describe('lz4', function () {
+   describe('#decompress', function () {
++    it('should decompress frames with block checksums', function () {
++      // printf 'The quick brown fox ... lazy dog.' (twice) | lz4 -BX
++      var input = [
++        0x04, 0x22, 0x4d, 0x18, 0x74, 0x40, 0xbd, 0x38, 0x00, 0x00, 0x00, 0xff,
++        0x1e, 0x54, 0x68, 0x65, 0x20, 0x71, 0x75, 0x69, 0x63, 0x6b, 0x20, 0x62,
++        0x72, 0x6f, 0x77, 0x6e, 0x20, 0x66, 0x6f, 0x78, 0x20, 0x6a, 0x75, 0x6d,
++        0x70, 0x73, 0x20, 0x6f, 0x76, 0x65, 0x72, 0x20, 0x74, 0x68, 0x65, 0x20,
++        0x6c, 0x61, 0x7a, 0x79, 0x20, 0x64, 0x6f, 0x67, 0x2e, 0x20, 0x2d, 0x00,
++        0x14, 0x50, 0x20, 0x64, 0x6f, 0x67, 0x2e, 0x10, 0x25, 0x94, 0x42, 0x00,
++        0x00, 0x00, 0x00, 0x87, 0x75, 0x20, 0x26
++      ];
++      var text = 'The quick brown fox jumps over the lazy dog.';
++      var expected = [];
++      text = text + ' ' + text;
++      for (var i = 0; i < text.length; i++) {
++        expected.push(text.charCodeAt(i));
++      }
++      expect(lz4.decompress(input)).to.be.deep.equal(byteArray(expected));
++    });
++
+     it('should decompress empty lz4 Array correctly', function () {
+       var emptyLz4 = [4, 34, 77, 24, 64, 112, 223, 0, 0, 0, 0];
+       expect(lz4.decompress(emptyLz4)).to.be.deep.equal(byteArray(0));
+-- 
+2.55.0
+

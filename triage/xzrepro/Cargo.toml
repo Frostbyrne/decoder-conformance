@@ -1,0 +1,18 @@
+[package]
+name = "xzrepro"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+lzma_rs_rel = { package = "lzma-rs", version = "=0.3.0" }
+lzma_rs_main = { package = "lzma-rs", path = "../../third_party/lzma-rs" }
+lzma_rust2_rel = { package = "lzma-rust2", version = "=0.26.0" }
+lzma_rust2_main = { package = "lzma-rust2", path = "../../third_party/lzma-rust2" }
+liblzma = "0.4.9"
+
+[profile.release]
+debug = 1
+overflow-checks = true
+debug-assertions = true
+
+[workspace]

@@ -1,0 +1,16 @@
+[package]
+name = "dec"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+ruzstd = "0.9.1"
+lz4_flex = { version = "0.14.2", features = ["frame"] }
+lzma-rs = "0.3.0"
+lzma-rust2 = "0.26.0"
+brotli-decompressor = "6.4.2"
+structured-zstd = "0.4.4"
+
+[profile.release]
+debug = 1
+overflow-checks = true

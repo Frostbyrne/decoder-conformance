@@ -1,0 +1,15 @@
+[package]
+name = "lz4tri"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+lz4_flex = { version = "=0.14.2", default-features = false, features = ["frame", "checked-decode"] }
+lz4_flex_main = { package = "lz4_flex", path = "../../third_party/lz4_flex", features = ["frame"] }
+lz4_flex_patched = { package = "lz4_flex", path = "../../third_party/lz4_flex_patched", features = ["frame"] }
+lz4 = "1.28.1"
+
+[profile.release]
+debug = 1
+overflow-checks = true
+debug-assertions = true

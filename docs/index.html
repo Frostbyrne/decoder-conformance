@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Decoder Conformance</title>
+<meta name="description" content="Differential testing of Rust, Go and JavaScript zstd, LZ4, xz and brotli decoders against the C reference libraries: 17 confirmed findings with minimized repros and patches.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;600&family=IBM+Plex+Sans+Condensed:wght@600&display=swap" rel="stylesheet">
+<style>
+/* Layout: one reading column; findings as a stacked ledger keyed by a severity stripe. */
+:root { --bg:#f6f7f5; --fg:#1d2321; --muted:#5d6763; --line:#d5dad6; --card:#ffffff; --accent:#0f6b5c;
+  --high:#b42318; --medium:#b5590b; --low:#5d6763; --ok:#1f7a45;
+  --mono:"IBM Plex Mono",ui-monospace,Menlo,monospace; --sans:"IBM Plex Sans",system-ui,sans-serif; --display:"IBM Plex Sans Condensed","IBM Plex Sans",sans-serif; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg:#121615; --fg:#e3e8e5; --muted:#9aa6a1; --line:#2b3330; --card:#1a201e; --accent:#4cc2a8; --high:#f27066; --medium:#f0a04b; --low:#9aa6a1; --ok:#5ccf8a; color-scheme:dark; } }
+:root[data-theme="dark"] { --bg:#121615; --fg:#e3e8e5; --muted:#9aa6a1; --line:#2b3330; --card:#1a201e; --accent:#4cc2a8; --high:#f27066; --medium:#f0a04b; --low:#9aa6a1; --ok:#5ccf8a; color-scheme:dark; }
+* { box-sizing:border-box }
+body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.6 var(--sans); }
+.wrap { max-width:56rem; margin:0 auto; padding-block:3rem 4rem; padding-left:max(16px, env(safe-area-inset-left,0px)); padding-right:max(16px, env(safe-area-inset-right,0px)); }
+h1,h2,h3 { font-family:var(--display); text-wrap:balance; line-height:1.2 }
+h1 { font-size:clamp(2rem,5vw,2.8rem); margin:.2em 0 .4em }
+h2 { font-size:1.5rem; margin-top:3rem; border-top:1px solid var(--line); padding-top:1.5rem }
+.eyebrow { font:600 .8rem/1 var(--mono); letter-spacing:.08em; text-transform:uppercase; color:var(--accent) }
+.lede { font-size:1.15rem; max-width:65ch }
+.stats { display:flex; flex-wrap:wrap; gap:1.5rem; margin:2rem 0; font-family:var(--mono) }
+.stats div { min-width:8rem } .stats b { display:block; font-size:2rem; font-family:var(--display) }
+a { color:var(--accent) } code { font-family:var(--mono); font-size:.88em; overflow-wrap:anywhere }
+.finding { background:var(--card); border:1px solid var(--line); border-left:5px solid var(--low); padding:1rem 1.25rem; margin:1rem 0; border-radius:4px }
+.finding.sev-high { border-left-color:var(--high) } .finding.sev-medium { border-left-color:var(--medium) }
+.finding header { display:flex; gap:.75rem; flex-wrap:wrap; align-items:baseline; font:600 .8rem var(--mono); text-transform:uppercase; letter-spacing:.05em }
+.finding h3 { margin:.4rem 0; font-size:1.15rem }
+.fid { color:var(--fg) } .cls { color:var(--muted) } .sev { color:var(--muted) }
+.sev-high .sev { color:var(--high) } .sev-medium .sev { color:var(--medium) }
+.impl { font-family:var(--mono); font-size:.85rem; color:var(--muted); margin:.2rem 0 }
+.hex { display:block; padding:.5rem .7rem; background:var(--bg); border:1px solid var(--line); border-radius:3px; overflow-x:auto; white-space:nowrap }
+.links { font-size:.9rem; color:var(--muted) }
+.tablewrap { overflow-x:auto } table { border-collapse:collapse; width:100%; font-size:.9rem }
+th,td { text-align:left; padding:.45rem .6rem; border-bottom:1px solid var(--line); vertical-align:top }
+th { font:600 .75rem var(--mono); text-transform:uppercase; letter-spacing:.06em; color:var(--muted) }
+td.num { font-family:var(--mono); font-variant-numeric:tabular-nums; white-space:nowrap }
+tr.ok td.num { color:var(--ok) } tr.bad td.num { color:var(--high); font-weight:600 } tr.part td.num { color:var(--medium) }
+ul { padding-left:1.2rem } li { margin:.3rem 0 }
+footer { margin-top:3rem; font-size:.85rem; color:var(--muted); border-top:1px solid var(--line); padding-top:1rem }
+</style></head><body><main class="wrap">
+<p class="eyebrow">Differential conformance study · 2026-12-07</p>
+<h1>Decoder Conformance</h1>
+<p class="lede">Pure-Rust, pure-Go and pure-JavaScript decoders for zstd, LZ4, xz/LZMA and brotli now sit under package managers, HTTP stacks and archive tools that never touch the C reference libraries. This study tested 17 of them against libzstd, liblz4, liblzma and libbrotli, using a reference-encoded corpus and mutation fuzzing that compares each mutant with the reference decoder.</p>
+<div class="stats">
+<div><b>17</b>confirmed findings</div>
+<div><b>5</b>wrong output or valid input rejected</div>
+<div><b>3</b>patches with tests</div>
+<div><b>~1,900</b>reference streams</div>
+</div>
+<p>Every finding has a minimized reproducer, was checked against the C reference and the format specification, and was checked against each project's current main branch and issue tracker. <a href="https://github.com/Frostbyrne/decoder-conformance">Repository, reports, repros and patches</a>.</p>
+
+<h2>Findings</h2>
+
+<article class="finding sev-high" id="js1">
+  <header><span class="fid">JS1</span><span class="cls cls-wrong-output">Wrong output</span><span class="sev">high</span></header>
+  <h3>Frames with block checksums decode to wrong output without an error</h3>
+  <p class="impl">lz4js (JS, ~1.5M downloads/week) · <span class="ver">0.2.0</span> · lz4</p>
+  <p>The 4-byte block checksum follows the block data, but lz4js skips 4 bytes before the data, so every block is decoded from the wrong offset. 28 of the 29 `lz4 -BX` streams in the corpus (all but the empty one) decode to wrong output with no error. The last release was in July 2016, and PRs open since 2019 have not been merged. Patched here; the patched copy decodes all 29 byte-identically to lz4 -d.</p>
+  
+  <p class="links"><a href="https://github.com/Frostbyrne/decoder-conformance/blob/main/patches/lz4js-block-checksum-offset.md">triage report</a> · repro <code>corpus/lz4/*._BX.lz4 (gen_corpus.sh), or the 79-byte frame in the patch&#x27;s test</code> · <a href="https://github.com/Frostbyrne/decoder-conformance/blob/main/patches/lz4js-block-checksum-offset.patch">patch</a> · upstream: new (project unmaintained)</p>
+</article>
+<article class="finding sev-medium" id="g2">
+  <header><span class="fid">G2</span><span class="cls cls-rejects-valid">Rejects valid input</span><span class="sev">medium</span></header>
+  <h3>Valid frames rejected when the last FSE state update of the Huffman weights reads past the start of the bitstream</h3>
+  <p class="impl">klauspost/compress (Go) zstd · <span class="ver">v1.20.5, master e4d2d7d</span> · zstd</p>
+  <p>RFC 8878 §4.2.1.2 says missing bits are zero and the two final states are then emitted; libzstd does this. klauspost returns &#x27;fse decompress returned: unexpected EOF&#x27;. A 24-byte frame that zstd -d, ruzstd and fzstd decode to 16×0x9f is rejected.</p>
+  <code class="hex">28b52ffd20107d000002c10207e00f20504a4a29ffff0100</code>
+  <p class="links"><a href="https://github.com/Frostbyrne/decoder-conformance/blob/main/triage/go.md">triage report</a> · repro <code>gofuzz/finds/zstd/huf_weights_fse_straddle_min.zst</code> · upstream: new</p>
+</article>
+<article class="finding sev-medium" id="n1">
+  <header><span class="fid">N1</span><span class="cls cls-rejects-valid">Rejects valid input</span><span class="sev">medium</span></header>
+  <h3>Any frame that follows a legacy frame fails with BlockTooBig</h3>
+  <p class="impl">lz4_flex (Rust) · <span class="ver">0.14.2, main 5080e9a</span> · lz4</p>
+  <p>The next frame&#x27;s magic number is read as a block size. The frame format and lz4io.c end a legacy frame at a known magic number. `cat a.lz4 b.lz4` of two `lz4 -l` outputs cannot be decoded.</p>
+  <code class="hex">02214c1802000000104102214c18020000001041</code>
+  <p class="links"><a href="https://github.com/Frostbyrne/decoder-conformance/blob/main/triage/lz4.md">triage report</a> · repro <code>triage/lz4/legacy-then-legacy.bin</code> · <a href="https://github.com/Frostbyrne/decoder-conformance/blob/main/patches/lz4_flex-legacy-frame-boundaries.patch">patch</a> · upstream: new (PR #243 covers a different legacy limit)</p>
+</article>
+<article class="finding sev-medium" id="r1-r3">
+  <header><span class="fid">R1-R3</span><span class="cls cls-accepts-invalid">Accepts invalid input</span><span class="sev">medium</span></header>
+  <h3>XZ integrity fields not verified: Index records, Block Header sizes, Stream Footer Backward Size</h3>
+  <p class="impl">lzma-rust2 (Rust, ~19M recent downloads) · <span class="ver">0.26.0, main f4b1862</span> · xz</p>
+  <p>The .xz spec says decoders MUST verify these. XzReader accepts files whose Index disagrees with the blocks, whose Block Header sizes are wrong, or whose Backward Size is wrong; liblzma rejects all of them.</p>
+  
+  <p class="links"><a href="https://github.com/Frostbyrne/decoder-conformance/blob/main/triage/xz.md">triage report</a> · repro <code>triage/xz/lzma_rust2_xz_index_usize_mismatch.bin</code> · upstream: new (project does not accept AI-written reports; not patched here)</p>
+</article>
+<article class="finding sev-low" id="b2">
+  <header><span class="fid">B2</span><span class="cls cls-api">API error handling</span><span class="sev">low</span></header>
+  <h3>Read/Write wrappers report a decode error once, then look like a clean EOF</h3>
+  <p class="impl">brotli-decompressor (Rust) · <span class="ver">6.4.2</span> · brotli</p>
+  <p>read() gives Ok(n), Err(InvalidData), Ok(0)…; write_all errors then close() returns Ok. Callers that retry get truncated output.</p>
+  <code class="hex">8f028068656c</code>
+  <p class="links"><a href="https://github.com/Frostbyrne/decoder-conformance/blob/main/triage/brotli.md">triage report</a> · repro <code>triage/brotli/hello_truncated.bin</code> · upstream: new</p>
+</article>
+<article class="finding sev-low" id="b4">
+  <header><span class="fid">B4</span><span class="cls cls-accepts-invalid">Accepts invalid input</span><span class="sev">low</span></header>
+  <h3>Padding bits never checked</h3>
+  <p class="impl">brotli.js (JS) · <span class="ver">2.2.0</span> · brotli</p>
+  <p>`0e` decodes to empty output; C, Go, Rust and Node all report PADDING_2.</p>
+  <code class="hex">0e</code>
+  <p class="links"><a href="https://github.com/Frostbyrne/decoder-conformance/blob/main/triage/brotli.md">triage report</a> · repro <code>triage/brotli/empty_padding_nonzero.bin</code> · upstream: new</p>
+</article>
+<article class="finding sev-low" id="g3">
+  <header><span class="fid">G3</span><span class="cls cls-rejects-valid">Rejects valid input</span><span class="sev">low</span></header>
+  <h3>Block rejected when the last (literals-only) token has non-zero match-length bits</h3>
+  <p class="impl">pierrec/lz4 (Go) · <span class="ver">v4.1.35, v4 ef1400d</span> · lz4</p>
+  <p>The block format says those bits are unused and decoders ignore them; liblz4 and lz4 -d do. pierrec returns &#x27;invalid source or destination buffer too short&#x27;.</p>
+  <code class="hex">04224d186040820e0000004f61626364040004 5f 6461626364 00000000</code>
+  <p class="links"><a href="https://github.com/Frostbyrne/decoder-conformance/blob/main/triage/go.md">triage report</a> · repro <code>gofuzz/finds/lz4/last_token_matchlen_nibble_min.lz4</code> · upstream: new</p>
+</article>
+<article class="finding sev-low" id="l2">
+  <header><span class="fid">L2</span><span class="cls cls-accepts-invalid">Accepts invalid input</span><span class="sev">low</span></header>
+  <h3>Range decoder ignores its first init byte (must be 0)</h3>
+  <p class="impl">lzma-rs (Rust) · <span class="ver">0.3.0, master 1f14478</span> · lzma/xz</p>
+  <p>liblzma and lzma-rust2 treat a non-zero first byte as corruption. Affects .lzma and every compressed LZMA2 chunk.</p>
+  
+  <p class="links"><a href="https://github.com/Frostbyrne/decoder-conformance/blob/main/triage/xz.md">triage report</a> · repro <code>triage/xz/lzma_rs_rc_first_byte_nonzero.lzma.bin</code> · upstream: new</p>
+</article>
+<article class="finding sev-low" id="l3">
+  <header><span class="fid">L3</span><span class="cls cls-accepts-invalid">Accepts invalid input</span><span class="sev">low</span></header>
+  <h3>Unknown-size .lzma accepted at EOF without an end marker (truncation accepted)</h3>
+  <p class="impl">lzma-rs (Rust) · <span class="ver">0.3.0</span> · lzma</p>
+  <p>Contradicts the crate&#x27;s own UnpackedSize documentation.</p>
+  
+  <p class="links"><a href="https://github.com/Frostbyrne/decoder-conformance/blob/main/triage/xz.md">triage report</a> · repro <code>triage/xz/lzma_rs_no_eopm_unknown_size.lzma.bin</code> · upstream: new</p>
+</article>
+<article class="finding sev-low" id="n2">
+  <header><span class="fid">N2</span><span class="cls cls-accepts-invalid">Accepts invalid input</span><span class="sev">low</span></header>
+  <h3>Legacy block sizes parsed with modern-frame rules: size 0 silently ends the frame, high bit copies raw bytes</h3>
+  <p class="impl">lz4_flex (Rust) · <span class="ver">0.14.2, main 5080e9a</span> · lz4</p>
+  <p>Legacy frames have no EndMark and no uncompressed blocks. lz4 -d rejects both inputs; lz4_flex returns Ok with data dropped or raw bytes emitted.</p>
+  <code class="hex">02214c1802000000104100000000020000001042</code>
+  <p class="links"><a href="https://github.com/Frostbyrne/decoder-conformance/blob/main/triage/lz4.md">triage report</a> · repro <code>triage/lz4/legacy-zero-blocksize.bin</code> · <a href="https://github.com/Frostbyrne/decoder-conformance/blob/main/patches/lz4_flex-legacy-frame-boundaries.patch">patch</a> · upstream: new</p>
+</article>
+<article class="finding sev-low" id="r4">
+  <header><span class="fid">R4</span><span class="cls cls-accepts-invalid">Accepts invalid input</span><span class="sev">low</span></header>
+  <h3>Unknown-size .lzma: end marker accepted while the range coder is unfinished</h3>
+  <p class="impl">lzma-rust2 (Rust) · <span class="ver">0.26.0</span> · lzma</p>
+  <p>LzmaReader skips the rc.is_stream_finished() check because relaxed_end_cond defaults to true; its own LzmaStream rejects the same file.</p>
+  
+  <p class="links"><a href="https://github.com/Frostbyrne/decoder-conformance/blob/main/triage/xz.md">triage report</a> · repro <code>triage/xz/lzma_rust2_eopm_rc_not_finished.lzma.bin</code> · upstream: new</p>
+</article>
+<article class="finding sev-low" id="r5">
+  <header><span class="fid">R5</span><span class="cls cls-rejects-valid">Rejects valid input</span><span class="sev">low</span></header>
+  <h3>Multi-threaded reader rejects concatenated .xz streams</h3>
+  <p class="impl">lzma-rust2 (Rust) XzReaderMt · <span class="ver">0.26.0</span> · xz</p>
+  <p>allow_multiple_streams is stored but never used; the first Stream Header is paired with the last footer.</p>
+  
+  <p class="links"><a href="https://github.com/Frostbyrne/decoder-conformance/blob/main/triage/xz.md">triage report</a> · repro <code>triage/xz/valid_two_streams.xz.bin</code> · upstream: known to maintainers (test accepts Err), no issue</p>
+</article>
+<article class="finding sev-low" id="z1">
+  <header><span class="fid">Z1</span><span class="cls cls-accepts-invalid">Accepts invalid input</span><span class="sev">low</span></header>
+  <h3>Frame header reserved bit never checked</h3>
+  <p class="impl">ruzstd (Rust) · <span class="ver">0.9.1, master</span> · zstd</p>
+  <p>Issue #140 was closed as completed but master still accepts the frame.</p>
+  
+  <p class="links"><a href="https://github.com/Frostbyrne/decoder-conformance/blob/main/triage/zstd.md">triage report</a> · repro <code>triage/zstd/ruzstd-fhd-reserved-bit.bin</code> · upstream: #140 (closed, unfixed)</p>
+</article>
+<article class="finding sev-low" id="z2">
+  <header><span class="fid">Z2</span><span class="cls cls-accepts-invalid">Accepts invalid input</span><span class="sev">low</span></header>
+  <h3>4-stream Huffman literals: per-stream symbol counts not enforced</h3>
+  <p class="impl">ruzstd (Rust) · <span class="ver">0.9.1, master 881ce5d</span> · zstd</p>
+  <p>Only the total regenerated size is checked; the spec fixes each stream&#x27;s count at (Regenerated_Size+3)/4.</p>
+  
+  <p class="links"><a href="https://github.com/Frostbyrne/decoder-conformance/blob/main/triage/zstd.md">triage report</a> · repro <code>triage/zstd/huf4-stream-counts-shifted.bin</code> · upstream: new</p>
+</article>
+<article class="finding sev-low" id="z3">
+  <header><span class="fid">Z3</span><span class="cls cls-accepts-invalid">Accepts invalid input</span><span class="sev">low</span></header>
+  <h3>Match offsets not checked against Window_Size; result depends on which API is used</h3>
+  <p class="impl">ruzstd (Rust) · <span class="ver">0.9.1, master</span> · zstd</p>
+  <p>FrameDecoder accepts, StreamingDecoder fails with a misleading error. libzstd also accepts this frame, so this is spec-only.</p>
+  
+  <p class="links"><a href="https://github.com/Frostbyrne/decoder-conformance/blob/main/triage/zstd.md">triage report</a> · repro <code>triage/zstd/ruzstd-offset-beyond-window.bin</code> · upstream: new</p>
+</article>
+<article class="finding sev-low" id="z5">
+  <header><span class="fid">Z5</span><span class="cls cls-accepts-invalid">Accepts invalid input</span><span class="sev">low</span></header>
+  <h3>Symbol_Compression_Modes reserved bits not checked</h3>
+  <p class="impl">structured-zstd (Rust) · <span class="ver">0.4.4, main c743f3f</span> · zstd</p>
+  <p>Same bug ruzstd fixed in PR #137.</p>
+  
+  <p class="links"><a href="https://github.com/Frostbyrne/decoder-conformance/blob/main/triage/zstd.md">triage report</a> · repro <code>triage/zstd/sz-seq-modes-reserved-bits.bin</code> · upstream: new</p>
+</article>
+<article class="finding sev-low" id="z6">
+  <header><span class="fid">Z6</span><span class="cls cls-accepts-invalid">Accepts invalid input</span><span class="sev">low</span></header>
+  <h3>Declared Frame_Content_Size never compared with decoded size</h3>
+  <p class="impl">ruzstd (Rust) · <span class="ver">0.9.1, master</span> · zstd</p>
+  <p>Frames that decode to fewer or more bytes than declared are accepted.</p>
+  
+  <p class="links"><a href="https://github.com/Frostbyrne/decoder-conformance/blob/main/triage/zstd.md">triage report</a> · repro <code>triage/zstd/ruzstd-fcs-short.bin</code> · upstream: new</p>
+</article>
+
+<h2>Already reported upstream</h2>
+<ul><li>lz4_flex: zero-byte block treated as end of stream (PR #258), zero-size uncompressed block (#255/#258), truncation read as complete (#246/#242), legacy blocks over 8 MiB (#243)</li><li>ulikunitz/xz: truncated .xz accepted as success (open PR #83)</li><li>lzma-rs: backward-size overflow panic (#121/#122), no stream padding / concatenation (#66, #112)</li><li>ruzstd: Block_Maximum_Size bypass via literals (fixed on master by PR #128, unreleased)</li></ul>
+
+<h2>Where nothing was found</h2>
+<p>Negative results tell users what they can rely on.</p>
+<ul><li>klauspost/compress zstd: no wrong output, panics or hangs in ~420k differential inputs (besides G2)</li><li>andybalholm/brotli: zero divergences in 316k inputs</li><li>brotli-decompressor: core decoder matches libbrotli on ~300k inputs</li><li>ruzstd and structured-zstd: no wrong output, panics or hangs in any run, with overflow checks on</li><li>lz4_flex: no wrong output on 60k+ valid C-encoded frames and ~11M mutations (besides the items listed)</li><li>Go stdlib compress/bzip2, golang/snappy, klauspost snappy: no real bugs (one bug found in C libsnappy itself)</li></ul>
+
+<h2>Valid-stream matrix</h2>
+<p>Every stream encoded by the reference CLIs (zstd 1.5.7, lz4 1.10.0, xz 5.8.3, brotli 1.2.0) across levels, window sizes, checksums, block sizes, dictionaries, legacy and multi-frame layouts and filters. A pass means byte-identical output.</p>
+<div class="tablewrap"><table><thead><tr><th>format</th><th>decoder</th><th>pass</th><th>failures</th></tr></thead><tbody><tr class="ok"><td>zstd</td><td>ruzstd 0.9.1 (Rust, FrameDecoder over all frames)</td><td class="num">522/522</td><td>—</td></tr><tr class="part"><td>zstd</td><td>structured-zstd 0.4.4 (Rust)</td><td class="num">493/522</td><td>29× dictionary frames (no dictionary passed)</td></tr><tr class="ok"><td>zstd</td><td>klauspost/compress zstd v1.20.5 (Go)</td><td class="num">522/522</td><td>—</td></tr><tr class="part"><td>zstd</td><td>fzstd 0.1.1 (JS)</td><td class="num">519/522</td><td>3× dictionary frames (no dictionary passed)</td></tr><tr class="part"><td>lz4</td><td>lz4_flex 0.14.2 (Rust)</td><td class="num">405/406</td><td>1× legacy frames</td></tr><tr class="ok"><td>lz4</td><td>pierrec/lz4 v4.1.35 (Go)</td><td class="num">406/406</td><td>—</td></tr><tr class="bad"><td>lz4</td><td>lz4js 0.2.0 (JS)</td><td class="num">349/406</td><td>29× legacy frames; 28× block checksums: WRONG OUTPUT</td></tr><tr class="ok"><td>xz</td><td>lzma-rust2 0.26.0 (Rust)</td><td class="num">319/319</td><td>—</td></tr><tr class="part"><td>xz</td><td>lzma-rs 0.3.0 (Rust)</td><td class="num">235/319</td><td>56× BCJ/delta filters unsupported; 28× SHA-256 check unsupported</td></tr><tr class="part"><td>xz</td><td>ulikunitz/xz v0.5.18 (Go)</td><td class="num">263/319</td><td>56× BCJ/delta filters unsupported</td></tr><tr class="ok"><td>lzma</td><td>lzma-rust2 0.26.0 (Rust)</td><td class="num">174/174</td><td>—</td></tr><tr class="ok"><td>lzma</td><td>lzma-rs 0.3.0 (Rust)</td><td class="num">174/174</td><td>—</td></tr><tr class="ok"><td>lzma</td><td>ulikunitz/xz/lzma v0.5.18 (Go)</td><td class="num">174/174</td><td>—</td></tr><tr class="ok"><td>lzma</td><td>LZMA-JS 2.3.2 (JS)</td><td class="num">174/174</td><td>—</td></tr><tr class="ok"><td>brotli</td><td>brotli-decompressor 6.4.2 (Rust)</td><td class="num">435/435</td><td>—</td></tr><tr class="ok"><td>brotli</td><td>andybalholm/brotli v1.3.0 (Go)</td><td class="num">435/435</td><td>—</td></tr><tr class="ok"><td>brotli</td><td>brotli.js 2.2.0 (JS)</td><td class="num">435/435</td><td>—</td></tr></tbody></table></div>
+
+<h2>Method</h2>
+<ul>
+<li><b>Corpus:</b> seeded inputs (runs, random, text, long-range repeats, size edges such as 65535/65536/65537 and 128 KiB±1) encoded with about 50 encoder settings per format.</li>
+<li><b>Differential fuzzing:</b> in-process, in Rust and in Go via cgo. Each mutant is decoded by the C reference and the target, and the outcomes are classed as mismatch, rejects-valid, accepts-invalid, panic or slow. Several million mutants were run across formats.</li>
+<li><b>Triage:</b> each divergence was minimized, classified against RFC 8878, RFC 7932, the LZ4 frame/block format and the .xz spec, and checked against upstream main and existing issues. Spec-permitted leniency and documented limits are recorded as benign, and so are bugs in the C references themselves.</li>
+<li><b>Continuous:</b> a weekly GitHub Actions workflow regenerates the corpus, reruns the matrix and fuzzes every format.</li>
+</ul>
+
+<footer>Carried out autonomously by an AI agent (Claude, Anthropic) and verified mechanically against the reference implementations. None of the findings is a memory-safety issue, so they are published openly. Code MIT; reproducers and reports CC0.</footer>
+</main></body></html>

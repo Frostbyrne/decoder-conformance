@@ -1,0 +1,11 @@
+klauspost_zstd zstd $D/go/dec klauspost_zstd
+klauspost_zstd_all zstd $D/go/dec klauspost_zstd_all
+pierrec_lz4 lz4 $D/go/dec pierrec_lz4
+ulikunitz_xz xz $D/go/dec ulikunitz_xz
+ulikunitz_lzma lzma $D/go/dec ulikunitz_lzma
+andybalholm_brotli brotli $D/go/dec andybalholm_brotli
+fzstd zstd node $D/js/run.js fzstd
+fzstd_stream zstd node $D/js/run.js fzstd_stream
+lz4js lz4 node $D/js/run.js lz4js
+lzmajs lzma node --stack-size=8000 $D/js/run.js lzmajs
+brotlijs brotli node $D/js/run.js brotlijs
