@@ -1,0 +1,277 @@
+From b91ddc40663da55b0b830e522f519bcae4c258f7 Mon Sep 17 00:00:00 2001
+From: Frostbyrne <660819+Frostbyrne@users.noreply.github.com>
+Date: Sun, 6 Dec 2026 23:42:22 -0600
+Subject: [PATCH] lz4block: ignore the match length of the last token
+
+lz4_Block_format.md, "End of block conditions": "The last sequence
+contains only literals. [...] The low 4 bits of its token (the
+matchlength field) are unused: encoders should set them to 0, and
+decoders ignore them."
+
+The decoders returned an error when the literals of a token reached the
+end of src and its low 4 bits were not zero. liblz4 and lz4 -d accept
+such blocks. Drop the check in decodeBlockGo and in the amd64, arm64 and
+arm decoders. In the assembly the check sat at the shared end label,
+which every other path reaches with the length register already zero,
+so only this case changes; the removed instructions did not guard any
+memory access.
+
+The test "no_space_for_offset" used "\x01", which is such a block (no
+literals, match length nibble 1); it now uses "\x01\x00", a sequence
+with one byte of offset.
+
+Tests: internal/lz4block/decode_test.go (TestBlockDecode cases, now run
+on guardedTail buffers with both decodeBlock and decodeBlockGo) and
+reader_test.go (TestLastTokenMatchLen, a frame from lz4 -c with the last
+token changed from 0x50 to 0x5f, through Reader and UncompressBlock).
+The block and the frame are seeds for FuzzDecodeBlockDifferential and
+FuzzReader.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ fuzz_test.go                     |  1 +
+ internal/lz4block/_gen/amd64.go  |  6 ++--
+ internal/lz4block/_gen/arm64.go  |  3 +-
+ internal/lz4block/decode_amd64.s |  6 ++--
+ internal/lz4block/decode_arm.s   |  4 +--
+ internal/lz4block/decode_arm64.s |  3 +-
+ internal/lz4block/decode_go.go   |  6 ++--
+ internal/lz4block/decode_test.go | 53 +++++++++++++++++++++++++++-----
+ internal/lz4block/fuzz_test.go   |  2 ++
+ reader_test.go                   | 22 +++++++++++++
+ 10 files changed, 84 insertions(+), 22 deletions(-)
+
+diff --git a/fuzz_test.go b/fuzz_test.go
+index 713be95..9ad8bf2 100644
+--- a/fuzz_test.go
++++ b/fuzz_test.go
+@@ -46,6 +46,7 @@ func FuzzReader(f *testing.F) {
+ 			f.Add(b)
+ 		}
+ 	}
++	f.Add(lastTokenMatchLenFrame)
+ 	f.Fuzz(func(t *testing.T, in []byte) {
+ 		out, _ := decodeAllModes(t, in)
+ 		// A 4Mb block compresses to about 16kB, so the output is bounded.
+diff --git a/internal/lz4block/_gen/amd64.go b/internal/lz4block/_gen/amd64.go
+index f88817e..a031590 100644
+--- a/internal/lz4block/_gen/amd64.go
++++ b/internal/lz4block/_gen/amd64.go
+@@ -651,10 +651,8 @@ loopcheck:
+ 	JB   loop
+ 
+ end:
+-	// Remaining length must be zero.
+-	TESTQ CX, CX
+-	JNE   err_corrupt
+-
++	// CX may hold the match length nibble of a last token that has only
++	// literals. The block format says decoders ignore it.
+ 	SUBQ R11, DI
+ 	MOVQ DI, ret+72(FP)
+ 	RET
+diff --git a/internal/lz4block/_gen/arm64.go b/internal/lz4block/_gen/arm64.go
+index 4c8f9b4..56a4a57 100644
+--- a/internal/lz4block/_gen/arm64.go
++++ b/internal/lz4block/_gen/arm64.go
+@@ -747,7 +747,8 @@ copyMatchViaMemmove:
+ 		after: "\tMOVD $0, len", next: "copyMatchDone"}.emit(a)
+ 	a.I(`
+ end:
+-	CBNZ len, corrupt
++	// len may hold the match length nibble of a last token that has only
++	// literals. The block format says decoders ignore it.
+ 	SUB  dstorig, dst, tmp1
+ 	MOVD tmp1, ret+72(FP)
+ 	RET
+diff --git a/internal/lz4block/decode_amd64.s b/internal/lz4block/decode_amd64.s
+index 794876f..3dfc081 100644
+--- a/internal/lz4block/decode_amd64.s
++++ b/internal/lz4block/decode_amd64.s
+@@ -599,10 +599,8 @@ loopcheck:
+ 	JB   loop
+ 
+ end:
+-	// Remaining length must be zero.
+-	TESTQ CX, CX
+-	JNE   err_corrupt
+-
++	// CX may hold the match length nibble of a last token that has only
++	// literals. The block format says decoders ignore it.
+ 	SUBQ R11, DI
+ 	MOVQ DI, ret+72(FP)
+ 	RET
+diff --git a/internal/lz4block/decode_arm.s b/internal/lz4block/decode_arm.s
+index 6d830db..905d022 100644
+--- a/internal/lz4block/decode_arm.s
++++ b/internal/lz4block/decode_arm.s
+@@ -212,8 +212,8 @@ copyMatchDone:
+ 	BNE loop
+ 
+ end:
+-	CMP  $0, len
+-	BNE  corrupt
++	// len may hold the match length nibble of a last token that has only
++	// literals. The block format says decoders ignore it.
+ 	SUB  dstorig, dst, tmp1
+ 	MOVW tmp1, ret+36(FP)
+ 	RET
+diff --git a/internal/lz4block/decode_arm64.s b/internal/lz4block/decode_arm64.s
+index 9c73f19..02bfb9f 100644
+--- a/internal/lz4block/decode_arm64.s
++++ b/internal/lz4block/decode_arm64.s
+@@ -693,7 +693,8 @@ copyMatchViaMemmove:
+ 	B    copyMatchDone
+ 
+ end:
+-	CBNZ len, corrupt
++	// len may hold the match length nibble of a last token that has only
++	// literals. The block format says decoders ignore it.
+ 	SUB  dstorig, dst, tmp1
+ 	MOVD tmp1, ret+72(FP)
+ 	RET
+diff --git a/internal/lz4block/decode_go.go b/internal/lz4block/decode_go.go
+index 5db9f1b..0a0154e 100644
+--- a/internal/lz4block/decode_go.go
++++ b/internal/lz4block/decode_go.go
+@@ -59,12 +59,14 @@ func decodeBlockGo(dst, src, dict []byte) (ret int) {
+ 		}
+ 
+ 		// Match.
+-		mLen := b & 0xF
+-		if si == uint(len(src)) && mLen == 0 {
++		// The last sequence has only literals. Decoders ignore the match
++		// length in its token.
++		if si == uint(len(src)) {
+ 			break
+ 		} else if si >= uint(len(src)) {
+ 			return hasError
+ 		}
++		mLen := b & 0xF
+ 		mLen += minMatch
+ 
+ 		offset := u16(src[si:])
+diff --git a/internal/lz4block/decode_test.go b/internal/lz4block/decode_test.go
+index 59e3122..c2b9e82 100644
+--- a/internal/lz4block/decode_test.go
++++ b/internal/lz4block/decode_test.go
+@@ -137,17 +137,54 @@ func TestBlockDecode(t *testing.T) {
+ 			[]byte("0000\x01\x00"),
+ 			[]byte("0000000"),
+ 		},
++		// Decoders ignore the match length of the last token, which has
++		// only literals.
++		{
++			"last_token_match_len",
++			[]byte("\x5fabcde"),
++			[]byte("abcde"),
++		},
++		{
++			"last_token_match_len_long_literal",
++			concat([]byte{0xff, 1}, bytes.Repeat([]byte("A"), 16)),
++			bytes.Repeat([]byte("A"), 16),
++		},
++		{
++			"last_token_match_len_after_match",
++			concat(emitSeq("a", 1, 4), []byte("\x3fend")),
++			[]byte("aaaaaend"),
++		},
++		{
++			"last_token_match_len_no_literals",
++			concat(emitSeq("a", 1, 4), []byte{0x0f}),
++			[]byte("aaaaa"),
++		},
++		{
++			"last_token_match_len_only_token",
++			[]byte{0x01},
++			[]byte{},
++		},
+ 	}
+ 
+ 	for _, test := range tests {
+ 		t.Run(test.name, func(t *testing.T) {
+-			buf := make([]byte, len(test.exp))
+-			n := decodeBlock(buf, test.src, nil)
+-			if n != len(test.exp) {
+-				t.Errorf("expected %d, got %d", len(test.exp), n)
+-			}
+-			if !bytes.Equal(buf, test.exp) {
+-				t.Fatalf("expected %q got %q", test.exp, buf)
++			// src and dst end at an inaccessible page, so reads past
++			// their ends fault. decodeBlock is the assembly decoder
++			// unless built with noasm or on other architectures.
++			src := guardedTail(t, len(test.src))
++			copy(src, test.src)
++			for _, dec := range []struct {
++				name string
++				fn   func(dst, src, dict []byte) int
++			}{{"decodeBlock", decodeBlock}, {"decodeBlockGo", decodeBlockGo}} {
++				buf := guardedTail(t, len(test.exp))
++				n := dec.fn(buf, src, nil)
++				if n != len(test.exp) {
++					t.Errorf("%s: expected %d, got %d", dec.name, len(test.exp), n)
++				}
++				if !bytes.Equal(buf, test.exp) {
++					t.Fatalf("%s: expected %q got %q", dec.name, test.exp, buf)
++				}
+ 			}
+ 		})
+ 	}
+@@ -185,7 +222,7 @@ func TestDecodeBlockInvalid(t *testing.T) {
+ 		},
+ 		{
+ 			"no_space_for_offset",
+-			"\x01", // mLen > 0 but no following offset.
++			"\x01\x00", // mLen > 0 but only one byte of offset.
+ 			10,
+ 		},
+ 		{
+diff --git a/internal/lz4block/fuzz_test.go b/internal/lz4block/fuzz_test.go
+index 165802e..4553981 100644
+--- a/internal/lz4block/fuzz_test.go
++++ b/internal/lz4block/fuzz_test.go
+@@ -180,6 +180,8 @@ func FuzzDecodeBlockDifferential(f *testing.F) {
+ 	}
+ 	f.Add([]byte("\x11b\x0a\x00\x401234"), []byte("barbazquux"), uint16(10))
+ 	f.Add([]byte("\x1a1\x05\x00\x50abcde"), []byte("---2345"), uint16(20))
++	// A last token with a non-zero match length, which decoders ignore.
++	f.Add([]byte("\x4fabcd\x04\x00\x04\x5fdabcd"), []byte(nil), uint16(32))
+ 	// Seeds for the decoders' long-copy paths: long overlapping matches at
+ 	// short, medium and far offsets, a long literal, and dictionary matches
+ 	// that end in the dictionary or continue into dst.
+diff --git a/reader_test.go b/reader_test.go
+index 129c0cc..245e751 100644
+--- a/reader_test.go
++++ b/reader_test.go
+@@ -367,6 +367,28 @@ func TestUncompressBadBlock(t *testing.T) {
+ 	}
+ }
+ 
++// lastTokenMatchLenFrame is lz4 -c of "abcd"x8, with the last token changed
++// from 0x50 to 0x5f. The block format says decoders ignore the match length
++// of the last token, which has only literals, as liblz4 does.
++var lastTokenMatchLenFrame = []byte("\x04\x22\x4d\x18\x60\x40\x82\x0e\x00\x00\x00\x4fabcd\x04\x00\x04\x5fdabcd\x00\x00\x00\x00")
++
++func TestLastTokenMatchLen(t *testing.T) {
++	frame := lastTokenMatchLenFrame
++	want := strings.Repeat("abcd", 8)
++	got, err := io.ReadAll(lz4.NewReader(bytes.NewReader(frame)))
++	if err != nil || string(got) != want {
++		t.Errorf("Reader: got %q, %v, want %q", got, err, want)
++	}
++
++	// The block of that frame.
++	block := frame[11 : len(frame)-4]
++	dst := make([]byte, 64)
++	n, err := lz4.UncompressBlock(block, dst)
++	if err != nil || string(dst[:n]) != want {
++		t.Errorf("UncompressBlock: got %q, %v, want %q", dst[:n], err, want)
++	}
++}
++
+ func TestValidFrameHeader(t *testing.T) {
+ 	for _, tt := range []struct {
+ 		name    string
+-- 
+2.55.0
+

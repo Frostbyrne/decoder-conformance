@@ -1,0 +1,114 @@
+From 06f95118a4bea731572130e42d98ceafc6059048 Mon Sep 17 00:00:00 2001
+From: Frostbyrne <660819+Frostbyrne@users.noreply.github.com>
+Date: Mon, 7 Dec 2026 00:15:21 -0600
+Subject: [PATCH] Require the end-of-stream marker when the unpacked size is
+ unknown
+
+With an unknown unpacked size, the decoder finished successfully as soon
+as the input was exhausted with a zero range coder code, whether or not
+an end-of-stream marker had been decoded. Input truncated at such a
+point, or a header followed only by the range coder initialization
+bytes, was therefore reported as a complete stream.
+
+The .lzma format uses the end-of-stream marker exactly when the size is
+unknown (lzma-file-format.txt section 1.1.3), the UnpackedSize docs say
+the same, and liblzma reports such input as truncated ("Unexpected end
+of input").
+
+In ProcessingMode::Finish, reaching the end of input without a known
+size now requires the marker to have been seen (rep[0] == 0xFFFF_FFFF)
+and otherwise returns an error. Known-size streams, LZMA2, partial
+stream writes and Stream with allow_incomplete are unchanged.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/decode/lzma.rs |  7 ++++++
+ tests/lzma.rs      | 54 ++++++++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 61 insertions(+)
+
+diff --git a/src/decode/lzma.rs b/src/decode/lzma.rs
+index bbb98e1..e810305 100644
+--- a/src/decode/lzma.rs
++++ b/src/decode/lzma.rs
+@@ -451,6 +451,13 @@ impl DecoderState {
+                     rangecoder.is_finished_ok()? && self.partial_input_buf.position() as usize == 0
+                 }
+             } {
++                // Without a known unpacked size, the stream must end with an
++                // end-of-stream marker, which sets rep[0] to 0xFFFF_FFFF.
++                if mode == ProcessingMode::Finish && self.rep[0] != 0xFFFF_FFFF {
++                    return Err(error::Error::LzmaError(String::from(
++                        "Reached end of input without an end-of-stream marker",
++                    )));
++                }
+                 break;
+             }
+ 
+diff --git a/tests/lzma.rs b/tests/lzma.rs
+index 287f20a..9d1396f 100644
+--- a/tests/lzma.rs
++++ b/tests/lzma.rs
+@@ -219,6 +219,60 @@ fn decompress_hello_world() {
+     );
+ }
+ 
++#[test]
++fn decompress_unknown_size_without_end_marker() {
++    #[cfg(feature = "enable_logging")]
++    let _ = env_logger::try_init();
++    // With an unknown unpacked size, the stream must end with an end-of-stream
++    // marker. Neither input has one: the first one has no data after the range
++    // coder initialization, the second one is truncated after 8 bytes of output.
++    let inputs: [&[u8]; 2] = [
++        b"\x5d\x00\x00\x01\x00\xff\xff\xff\xff\xff\xff\xff\xff\x00\x00\x00\x00\x00",
++        b"\xd8\x00\x00\x10\x00\xff\xff\xff\xff\xff\xff\xff\xff\x00\x21\x1c\
++          \xc6\xff\x01\x00\x00\x00\x00\x00\x00",
++    ];
++    for compressed in inputs {
++        assert!(lzma::decompress(compressed).is_err());
++
++        let mut decomp: Vec<u8> = Vec::new();
++        let error = lzma_rs::lzma_decompress(&mut &compressed[..], &mut decomp).unwrap_err();
++        assert!(
++            error
++                .to_string()
++                .contains("without an end-of-stream marker"),
++            "{}",
++            error
++        );
++
++        #[cfg(feature = "stream")]
++        {
++            for chunk_size in [1, compressed.len()] {
++                let mut stream = lzma_rs::decompress::Stream::new(Vec::new());
++                for chunk in compressed.chunks(chunk_size) {
++                    stream.write_all(chunk).unwrap();
++                }
++                let error = stream.finish().unwrap_err();
++                assert!(
++                    error
++                        .to_string()
++                        .contains("without an end-of-stream marker"),
++                    "{}",
++                    error
++                );
++            }
++
++            // `allow_incomplete` still accepts the input.
++            let options = lzma_rs::decompress::Options {
++                allow_incomplete: true,
++                ..Default::default()
++            };
++            let mut stream = lzma_rs::decompress::Stream::new_with_options(&options, Vec::new());
++            stream.write_all(compressed).unwrap();
++            stream.finish().unwrap();
++        }
++    }
++}
++
+ #[test]
+ fn decompress_huge_dict() {
+     // Hello world with a dictionary of size 0x7F7F7F7F
+-- 
+2.55.0
+

@@ -1,0 +1,259 @@
+From 9ad108e099f283179a0c1cc89fe6163f8aa2ecf5 Mon Sep 17 00:00:00 2001
+From: Frostbyrne <660819+Frostbyrne@users.noreply.github.com>
+Date: Sun, 6 Dec 2026 23:15:34 -0600
+Subject: [PATCH] fse: accept a last state update that reads past the stream
+ start
+
+RFC 8878, section 4.2.1.2: "If updating state after decoding a symbol
+would require more bits than remain in the stream, it is assumed that
+extra bits are 0. Then, symbols for each of the final states are decoded
+and the process is complete."
+
+The decoder handled only the case where all bits are consumed and the
+next update needs at least one more. When the last update needs n bits
+and only k < n remain, getBitsFast already shifts in zeros, but the loop
+then decoded another symbol from the incomplete state and close()
+returned io.ErrUnexpectedEOF because bitsRead > 64. huff0.ReadTable uses
+fse.Decompress for FSE compressed Huffman weights, so zstd rejected such
+frames ("fse decompress returned: unexpected EOF") while libzstd and
+zstd -d decode them.
+
+Check for the over-read after each update in the final loop, and end
+with the symbol of the other state, as FSE_decompress_usingDTable_generic
+in libzstd does. The main loop runs only while at least 8 bytes are
+unread, so it cannot over-read. A stream too short for the two initial
+states is now rejected up front: getBits returns 0 without counting the
+bits once bitsRead reaches 64, so such streams were accepted when the
+first state used exactly the remaining bits. libzstd rejects them too.
+
+Tests: fse/fse_test.go (TestDecompressFinalOverread) and
+zstd/decoder_test.go (TestDecoderHuffWeightsFinalOverread, a 24-byte
+frame that libzstd decodes to 16 bytes 0x9f). The repro is also a seed
+for fse FuzzDecompress, huff0 FuzzDecompress1x and zstd FuzzDecodeAll
+and FuzzDecoder.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ fse/decompress.go    | 24 +++++++++++++++++++++-
+ fse/fse_test.go      | 47 ++++++++++++++++++++++++++++++++++++++++++++
+ fse/fuzz_test.go     |  3 +++
+ huff0/fuzz_test.go   |  3 +++
+ zstd/decoder_test.go | 27 +++++++++++++++++++++++++
+ zstd/fuzz_test.go    |  2 ++
+ 6 files changed, 105 insertions(+), 1 deletion(-)
+
+diff --git a/fse/decompress.go b/fse/decompress.go
+index f8ee7f6..b3aaf21 100644
+--- a/fse/decompress.go
++++ b/fse/decompress.go
+@@ -3,6 +3,7 @@ package fse
+ import (
+ 	"errors"
+ 	"fmt"
++	"io"
+ 	"math"
+ )
+ 
+@@ -271,6 +272,11 @@ func (s *Scratch) decompress() error {
+ 		return err
+ 	}
+ 
++	// The two initial states must fit in the stream.
++	if 64-uint(br.bitsRead)+8*br.off < 2*uint(s.actualTableLog) {
++		return io.ErrUnexpectedEOF
++	}
++
+ 	var s1, s2 decoder
+ 	// Initialize and decode first state and symbol.
+ 	s1.init(br, s.decTable, s.actualTableLog)
+@@ -318,7 +324,9 @@ func (s *Scratch) decompress() error {
+ 	}
+ 	s.Out = append(s.Out, tmp[:off]...)
+ 
+-	// Final bits, a bit more expensive check
++	// Final bits, a bit more expensive check.
++	// The main loop cannot read past the start of the stream, so any
++	// over-read below comes from the state update just performed.
+ 	for {
+ 		if s1.finished() {
+ 			s.Out = append(s.Out, s1.final(), s2.final())
+@@ -326,11 +334,25 @@ func (s *Scratch) decompress() error {
+ 		}
+ 		br.fill()
+ 		s.Out = append(s.Out, s1.next())
++		if br.bitsRead > 64 {
++			// The last update of s1 needed more bits than remained.
++			// The missing bits are zero, and the stream ends with the
++			// symbol of the other state (RFC 8878, section 4.2.1.2).
++			s.Out = append(s.Out, s2.final())
++			br.in = nil
++			return nil
++		}
+ 		if s2.finished() {
+ 			s.Out = append(s.Out, s2.final(), s1.final())
+ 			break
+ 		}
+ 		s.Out = append(s.Out, s2.next())
++		if br.bitsRead > 64 {
++			// Same as above, with s1 and s2 swapped.
++			s.Out = append(s.Out, s1.final())
++			br.in = nil
++			return nil
++		}
+ 		if len(s.Out) >= s.DecompressLimit {
+ 			return fmt.Errorf("output size (%d) > DecompressLimit (%d)", len(s.Out), s.DecompressLimit)
+ 		}
+diff --git a/fse/fse_test.go b/fse/fse_test.go
+index 1ac22eb..86338b2 100644
+--- a/fse/fse_test.go
++++ b/fse/fse_test.go
+@@ -8,6 +8,7 @@ package fse
+ import (
+ 	"bytes"
+ 	"fmt"
++	"io"
+ 	"os"
+ 	"reflect"
+ 	"strings"
+@@ -146,6 +147,52 @@ func TestDecompressCountOverflow(t *testing.T) {
+ 	}
+ }
+ 
++// TestDecompressFinalOverread decodes streams whose last state update needs
++// more bits than remain. RFC 8878, section 4.2.1.2: the missing bits are 0,
++// and the symbol of the other state ends the stream. The outputs match the
++// reference decoder (FSE_decompress_wksp_bmi2 in libzstd).
++func TestDecompressFinalOverread(t *testing.T) {
++	// ones returns n zero bytes with 1 at the given positions.
++	ones := func(n int, pos ...int) []byte {
++		b := make([]byte, n)
++		for _, p := range pos {
++			b[p] = 1
++		}
++		return b
++	}
++	tests := []struct {
++		name string
++		in   []byte
++		want []byte
++		err  error
++	}{
++		// tableLog 5, counts 31 and 1 for symbols 0 and 1. Huffman weights from
++		// a zstd frame that libzstd decodes: the update of the second state
++		// needs 5 bits, 4 remain.
++		{name: "huff0 weights", in: []byte{0xe0, 0x0f, 0x20, 0x50, 0x4a, 0x4a, 0x29}, want: ones(159, 0, 1, 2, 157)},
++		// The update of the first state over-reads.
++		{name: "first state", in: []byte{0xe0, 0x0f, 0xe5, 0x27, 0xac}, want: ones(44, 2, 27, 42)},
++		// The update of the second state over-reads.
++		{name: "second state", in: []byte{0xe0, 0x0f, 0xe1, 0x9a, 0xdb}, want: ones(63, 54, 58, 61)},
++		// The initial states use all 10 bits, so both are final.
++		{name: "initial states", in: []byte{0xe0, 0x0f, 0x00, 0x04}, want: ones(2)},
++		// 8 bits cannot hold the two initial states.
++		{name: "short initial states", in: []byte{0xe0, 0x0f, 0x00, 0x01}, err: io.ErrUnexpectedEOF},
++	}
++	for _, tt := range tests {
++		t.Run(tt.name, func(t *testing.T) {
++			var s Scratch
++			got, err := Decompress(tt.in, &s)
++			if err != tt.err {
++				t.Fatalf("got error %v, want %v", err, tt.err)
++			}
++			if !bytes.Equal(got, tt.want) {
++				t.Fatalf("got %v, want %v", got, tt.want)
++			}
++		})
++	}
++}
++
+ func ExampleDecompress() {
+ 	// Read data
+ 	data, err := os.ReadFile("../testdata/e.txt")
+diff --git a/fse/fuzz_test.go b/fse/fuzz_test.go
+index 44df47c..def2b1b 100644
+--- a/fse/fuzz_test.go
++++ b/fse/fuzz_test.go
+@@ -34,6 +34,9 @@ func FuzzCompress(f *testing.F) {
+ func FuzzDecompress(f *testing.F) {
+ 	// Input is mixed, but TypeGoFuzz will fall back to raw input.
+ 	fuzz.AddFromZip(f, "testdata/fse_decompress.zip", fuzz.TypeGoFuzz, false)
++	// The last state update reads past the start of the stream.
++	f.Add([]byte{0xe0, 0x0f, 0x20, 0x50, 0x4a, 0x4a, 0x29})
++	f.Add([]byte{0xe0, 0x0f, 0xe5, 0x27, 0xac})
+ 	f.Fuzz(func(t *testing.T, buf0 []byte) {
+ 		var s2 Scratch
+ 		s2.DecompressLimit = 128 << 10
+diff --git a/huff0/fuzz_test.go b/huff0/fuzz_test.go
+index fb6740a..8dffded 100644
+--- a/huff0/fuzz_test.go
++++ b/huff0/fuzz_test.go
+@@ -244,6 +244,9 @@ func FuzzDecompress1x(f *testing.F) {
+ 	}
+ 	fuzz.ReturnFromZip(f, "testdata/regression.zip", fuzz.TypeRaw, addCompressed)
+ 	fuzz.ReturnFromZip(f, "testdata/fse_compress.zip", fuzz.TypeRaw, addCompressed)
++	// FSE compressed weights whose last state update reads past the start
++	// of the stream.
++	f.Add([]byte{0x07, 0xe0, 0x0f, 0x20, 0x50, 0x4a, 0x4a, 0x29, 0xff, 0xff, 0x01})
+ 
+ 	var s Scratch // Reused across inputs; see FuzzCompress.
+ 	f.Fuzz(func(t *testing.T, buf0 []byte) {
+diff --git a/zstd/decoder_test.go b/zstd/decoder_test.go
+index 4e32abc..7188bc6 100644
+--- a/zstd/decoder_test.go
++++ b/zstd/decoder_test.go
+@@ -907,6 +907,33 @@ func TestDecoderHuffWeightsTableLog(t *testing.T) {
+ 	}
+ }
+ 
++// huffWeightsFinalOverread is a frame whose Huffman weights are FSE
++// compressed, and the last state update of that FSE stream needs 5 bits when
++// 4 remain. RFC 8878, section 4.2.1.2 treats the missing bits as 0. libzstd
++// decodes the frame to 16 bytes 0x9f.
++var huffWeightsFinalOverread = []byte{0x28, 0xb5, 0x2f, 0xfd, 0x20, 0x10, 0x7d, 0x00, 0x00, 0x02, 0xc1, 0x02, 0x07, 0xe0, 0x0f, 0x20, 0x50, 0x4a, 0x4a, 0x29, 0xff, 0xff, 0x01, 0x00}
++
++func TestDecoderHuffWeightsFinalOverread(t *testing.T) {
++	in := huffWeightsFinalOverread
++	want := bytes.Repeat([]byte{0x9f}, 16)
++	dec, err := NewReader(nil)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer dec.Close()
++	got, err := dec.DecodeAll(in, nil)
++	if err != nil || !bytes.Equal(got, want) {
++		t.Errorf("DecodeAll: got %x, %v, want %x", got, err, want)
++	}
++	if err := dec.Reset(bytes.NewReader(in)); err != nil {
++		t.Fatal(err)
++	}
++	got, err = io.ReadAll(dec)
++	if err != nil || !bytes.Equal(got, want) {
++		t.Errorf("Reader: got %x, %v, want %x", got, err, want)
++	}
++}
++
+ func TestShort(t *testing.T) {
+ 	for _, in := range []string{"f", "fo", "foo"} {
+ 		inb := []byte(in)
+diff --git a/zstd/fuzz_test.go b/zstd/fuzz_test.go
+index de5fec3..c398d1c 100644
+--- a/zstd/fuzz_test.go
++++ b/zstd/fuzz_test.go
+@@ -13,6 +13,7 @@ import (
+ )
+ 
+ func FuzzDecodeAll(f *testing.F) {
++	f.Add(huffWeightsFinalOverread)
+ 	fuzz.AddFromZip(f, "testdata/decode-regression.zip", fuzz.TypeRaw, false)
+ 	fuzz.AddFromZip(f, "testdata/fuzz/decode-corpus-raw.zip", fuzz.TypeRaw, testing.Short())
+ 	fuzz.AddFromZip(f, "testdata/fuzz/decode-corpus-encoded.zip", fuzz.TypeGoFuzz, testing.Short())
+@@ -232,6 +233,7 @@ func FuzzDecAllNoBMI2(f *testing.F) {
+ }
+ 
+ func FuzzDecoder(f *testing.F) {
++	f.Add(huffWeightsFinalOverread)
+ 	fuzz.AddFromZip(f, "testdata/fuzz/decode-corpus-raw.zip", fuzz.TypeRaw, testing.Short())
+ 	fuzz.AddFromZip(f, "testdata/fuzz/decode-corpus-encoded.zip", fuzz.TypeGoFuzz, testing.Short())
+ 	//fuzz.AddFromZip(f, "testdata/fuzz/decode-oss.zip", fuzz.TypeOSSFuzz, false)
+-- 
+2.55.0
+

@@ -134,7 +134,7 @@
    "hex": "",
    "report": "triage/xz.md",
    "upstream": "new",
-   "patch": "patches/lzma-rs-rc-first-byte.patch"
+   "patch": "patches/lzma-rs-rangecoder-init-byte.patch"
   },
   {
    "id": "L3",
@@ -149,7 +149,7 @@
    "hex": "",
    "report": "triage/xz.md",
    "upstream": "new",
-   "patch": "patches/lzma-rs-require-eopm.patch"
+   "patch": "patches/lzma-rs-require-end-marker.patch"
   },
   {
    "id": "Z2",
@@ -164,7 +164,7 @@
    "hex": "",
    "report": "triage/zstd.md",
    "upstream": "new",
-   "patch": "patches/ruzstd-huf4-stream-counts.patch"
+   "patch": "patches/ruzstd-huf4-stream-symbol-counts.patch"
   },
   {
    "id": "Z3",
@@ -179,7 +179,7 @@
    "hex": "",
    "report": "triage/zstd.md",
    "upstream": "new",
-   "patch": ""
+   "patch": "patches/ruzstd-offset-beyond-window.patch"
   },
   {
    "id": "Z1",
@@ -209,7 +209,7 @@
    "hex": "",
    "report": "triage/zstd.md",
    "upstream": "new",
-   "patch": "patches/ruzstd-check-fcs.patch"
+   "patch": "patches/ruzstd-frame-content-size-check.patch"
   },
   {
    "id": "Z5",
@@ -224,7 +224,7 @@
    "hex": "",
    "report": "triage/zstd.md",
    "upstream": "new",
-   "patch": "patches/structured-zstd-seq-modes-reserved.patch"
+   "patch": "patches/structured-zstd-seq-modes-reserved-bits.patch"
   },
   {
    "id": "B2",
@@ -239,7 +239,7 @@
    "hex": "8f028068656c",
    "report": "triage/brotli.md",
    "upstream": "new",
-   "patch": "patches/brotli-decompressor-sticky-error.patch"
+   "patch": "patches/brotli-decompressor-sticky-io-errors.patch"
   },
   {
    "id": "B4",

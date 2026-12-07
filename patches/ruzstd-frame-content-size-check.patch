@@ -1,0 +1,222 @@
+From bda46c198d7e720a1fcce9ab2e2b69fc9660bfec Mon Sep 17 00:00:00 2001
+From: Frostbyrne <660819+Frostbyrne@users.noreply.github.com>
+Date: Sun, 6 Dec 2026 23:36:41 -0600
+Subject: [PATCH] Reject frames whose decoded size differs from
+ Frame_Content_Size
+
+The Frame_Content_Size from the frame header was never compared with the
+number of bytes the frame decoded to. A frame declaring more bytes than
+its blocks produce was returned truncated without an error, and a frame
+producing more bytes than declared was returned with the extra bytes.
+libzstd and structured-zstd reject both as corrupted.
+
+When the header has a Frame_Content_Size field, the decoded size may not
+exceed it after any block and must equal it after the last block,
+otherwise decoding fails with FrameDecoderError::ContentSizeMismatch.
+The check runs in both decode_blocks and decode_from_to.
+
+The decoded size is DecodeBuffer::total_output_counter, now exposed via
+total_output(). Raw blocks, RLE blocks and matches copied entirely from
+the dictionary did not update this counter; they now do, which also
+makes the dictionary cut-off check in repeat_from_dict see the real
+output size.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ Changelog.md                         |  1 +
+ ruzstd/src/decoding/decode_buffer.rs | 11 +++++-
+ ruzstd/src/decoding/errors.rs        |  7 ++++
+ ruzstd/src/decoding/frame_decoder.rs | 18 +++++++++
+ ruzstd/src/tests/mod.rs              | 58 ++++++++++++++++++++++++++++
+ 5 files changed, 94 insertions(+), 1 deletion(-)
+
+diff --git a/Changelog.md b/Changelog.md
+index 2f01ddc..5c7b071 100644
+--- a/Changelog.md
++++ b/Changelog.md
+@@ -8,6 +8,7 @@ This document records the changes made between versions, starting with version 0
+ 
+ * Apply the per-block decoded size limit to a block's literals, including blocks with no sequences
+ * Reject a sequences section header whose Symbol_Compression_Modes sets its reserved bits
++* Reject a frame whose decoded size differs from the Frame_Content_Size in its header
+ 
+ # After 0.9.0
+ 
+diff --git a/ruzstd/src/decoding/decode_buffer.rs b/ruzstd/src/decoding/decode_buffer.rs
+index 0b70aec..85ef7fd 100644
+--- a/ruzstd/src/decoding/decode_buffer.rs
++++ b/ruzstd/src/decoding/decode_buffer.rs
+@@ -59,8 +59,14 @@ impl DecodeBuffer {
+         self.buffer.len()
+     }
+ 
++    /// Number of bytes decoded in the current frame, including bytes that were already drained.
++    pub fn total_output(&self) -> u64 {
++        self.total_output_counter
++    }
++
+     pub fn extend_and_fill(&mut self, fill_with: u8, fill_length: usize) {
+         self.buffer.extend_and_fill(fill_with, fill_length);
++        self.total_output_counter += fill_length as u64;
+     }
+ 
+     pub fn extend_from_reader<R: Read>(
+@@ -68,7 +74,9 @@ impl DecodeBuffer {
+         read: R,
+         fill_length: usize,
+     ) -> Result<(), crate::io::Error> {
+-        self.buffer.extend_from_reader(read, fill_length)
++        self.buffer.extend_from_reader(read, fill_length)?;
++        self.total_output_counter += fill_length as u64;
++        Ok(())
+     }
+ 
+     pub fn push(&mut self, data: &[u8]) {
+@@ -168,6 +176,7 @@ impl DecodeBuffer {
+                 let high = low + match_length;
+                 let dict_slice = &self.dict_content[low..high];
+                 self.buffer.extend(dict_slice);
++                self.total_output_counter += match_length as u64;
+             }
+             Ok(())
+         } else {
+diff --git a/ruzstd/src/decoding/errors.rs b/ruzstd/src/decoding/errors.rs
+index 5639398..1126ac6 100644
+--- a/ruzstd/src/decoding/errors.rs
++++ b/ruzstd/src/decoding/errors.rs
+@@ -490,6 +490,7 @@ pub enum FrameDecoderError {
+     FailedToSkipFrame,
+     TargetTooSmall,
+     DictNotProvided { dict_id: u32 },
++    ContentSizeMismatch { declared: u64, decoded: u64 },
+ }
+ 
+ #[cfg(feature = "std")]
+@@ -560,6 +561,12 @@ impl core::fmt::Display for FrameDecoderError {
+             FrameDecoderError::DictNotProvided { dict_id } => {
+                 write!(f, "Frame header specified dictionary id 0x{dict_id:X} that wasnt provided by add_dict() or reset_with_dict()")
+             }
++            FrameDecoderError::ContentSizeMismatch { declared, decoded } => {
++                write!(
++                    f,
++                    "Frame header declared a Frame_Content_Size of {declared} bytes, but {decoded} bytes were decoded"
++                )
++            }
+         }
+     }
+ }
+diff --git a/ruzstd/src/decoding/frame_decoder.rs b/ruzstd/src/decoding/frame_decoder.rs
+index a39adea..9097c92 100644
+--- a/ruzstd/src/decoding/frame_decoder.rs
++++ b/ruzstd/src/decoding/frame_decoder.rs
+@@ -143,6 +143,22 @@ impl FrameDecoderState {
+         }
+         Ok(())
+     }
++
++    /// If the frame header contains a Frame_Content_Size, the decoded size must never exceed it,
++    /// and must be equal to it after the last block.
++    fn check_frame_content_size(&self, last_block: bool) -> Result<(), FrameDecoderError> {
++        let descriptor = &self.frame_header.descriptor;
++        if descriptor.frame_content_size_flag() == 0 && !descriptor.single_segment_flag() {
++            // The header has no Frame_Content_Size field
++            return Ok(());
++        }
++        let declared = self.frame_header.frame_content_size();
++        let decoded = self.decoder_scratch.buffer.total_output();
++        if decoded > declared || (last_block && decoded != declared) {
++            return Err(FrameDecoderError::ContentSizeMismatch { declared, decoded });
++        }
++        Ok(())
++    }
+ }
+ 
+ impl Default for FrameDecoder {
+@@ -341,6 +357,7 @@ impl FrameDecoder {
+             state.bytes_read_counter += bytes_read_in_block_body;
+ 
+             state.block_counter += 1;
++            state.check_frame_content_size(block_header.last_block)?;
+ 
+             vprintln!("Output: {}", state.decoder_scratch.buffer.len());
+ 
+@@ -501,6 +518,7 @@ impl FrameDecoder {
+                         .map_err(err::FailedToReadBlockBody)?;
+                     state.bytes_read_counter += bytes_read_in_block_body;
+                     state.block_counter += 1;
++                    state.check_frame_content_size(block_header.last_block)?;
+ 
+                     if block_header.last_block {
+                         state.frame_finished = true;
+diff --git a/ruzstd/src/tests/mod.rs b/ruzstd/src/tests/mod.rs
+index 3ab83b2..642f018 100644
+--- a/ruzstd/src/tests/mod.rs
++++ b/ruzstd/src/tests/mod.rs
+@@ -856,6 +856,64 @@ fn test_sequences_header_rejects_reserved_symbol_compression_modes_bits() {
+     }
+ }
+ 
++#[test]
++#[cfg(feature = "std")]
++fn test_frame_content_size_must_match_decoded_size() {
++    use crate::decoding::errors::FrameDecoderError;
++    use crate::decoding::{FrameDecoder, StreamingDecoder};
++    use std::io::Read;
++
++    let decode_all = |input: &[u8]| {
++        let mut output = vec![0; 16];
++        FrameDecoder::new()
++            .decode_all(input, &mut output)
++            .map(|len| output[..len].to_vec())
++    };
++    let decode_streaming = |input: &[u8]| {
++        let mut output = Vec::new();
++        StreamingDecoder::new(input)
++            .unwrap()
++            .read_to_end(&mut output)
++            .map(|_| output)
++    };
++
++    // No Frame_Content_Size field (1 KiB window), one raw last block "abc".
++    let no_fcs = [
++        0x28, 0xb5, 0x2f, 0xfd, 0x00, 0x00, 0x19, 0x00, 0x00, b'a', b'b', b'c',
++    ];
++    // Single-segment frames, one raw last block "abc".
++    let fcs_3 = [
++        0x28, 0xb5, 0x2f, 0xfd, 0x20, 0x03, 0x19, 0x00, 0x00, b'a', b'b', b'c',
++    ];
++    let fcs_5 = [
++        0x28, 0xb5, 0x2f, 0xfd, 0x20, 0x05, 0x19, 0x00, 0x00, b'a', b'b', b'c',
++    ];
++    // Single-segment frame, Frame_Content_Size 4, raw blocks "abc" and "def" (last).
++    let fcs_4_two_blocks = [
++        0x28, 0xb5, 0x2f, 0xfd, 0x20, 0x04, 0x18, 0x00, 0x00, b'a', b'b', b'c', 0x19, 0x00, 0x00,
++        b'd', b'e', b'f',
++    ];
++
++    for input in [&no_fcs[..], &fcs_3[..]] {
++        assert_eq!(decode_all(input).unwrap(), b"abc");
++        assert_eq!(decode_streaming(input).unwrap(), b"abc");
++    }
++
++    for (input, declared, decoded) in [(&fcs_5[..], 5, 3), (&fcs_4_two_blocks[..], 4, 6)] {
++        let result = decode_all(input);
++        assert!(
++            matches!(
++                result,
++                Err(FrameDecoderError::ContentSizeMismatch { declared: d, decoded: n })
++                    if d == declared && n == decoded
++            ),
++            "{:?}",
++            result
++        );
++        assert!(decode_streaming(input).is_err());
++    }
++}
++
+ pub mod bit_reader;
+ pub mod decode_corpus;
+ pub mod dict_test;
+-- 
+2.55.0
+

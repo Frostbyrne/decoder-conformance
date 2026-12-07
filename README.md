@@ -7,7 +7,7 @@ reproducer and was checked against the reference decoder.
 
 **Write-up:** https://frostbyrne.github.io/decoder-conformance/
 
-**17 confirmed findings, 3 with ready-to-apply patches** (in [`patches/`](patches/)).
+**17 confirmed findings, 12 with ready-to-apply patches** (in [`patches/`](patches/)).
 None has been submitted upstream from here. Maintainers and users are welcome to take any patch; see
 [How to use these results](#how-to-use-these-results).
 
@@ -16,22 +16,22 @@ None has been submitted upstream from here. Maintainers and users are welcome to
 | id | implementation | class | severity | summary | repro | patch |
 |---|---|---|---|---|---|---|
 | JS1 | lz4js (JS, ~1.5M downloads/week) 0.2.0 | Wrong output | high | Frames with block checksums decode to wrong output without an error ([details](patches/lz4js-block-checksum-offset.md)) | `corpus/lz4/*._BX.lz4 (gen_corpus.sh), or the 79-byte frame in the patch's test` | [patch](patches/lz4js-block-checksum-offset.patch) |
-| G2 | klauspost/compress (Go) zstd v1.20.5, master e4d2d7d | Rejects valid input | medium | Valid frames rejected when the last FSE state update of the Huffman weights reads past the start of the bitstream ([details](triage/go.md#g2-klauspost-zstd-rejects-valid-huffman-weight-fse-streams-whose-last-state-update-reads-past-the-start)) | `gofuzz/finds/zstd/huf_weights_fse_straddle_min.zst` | — |
+| G2 | klauspost/compress (Go) zstd v1.20.5, master e4d2d7d | Rejects valid input | medium | Valid frames rejected when the last FSE state update of the Huffman weights reads past the start of the bitstream ([details](triage/go.md#g2-klauspost-zstd-rejects-valid-huffman-weight-fse-streams-whose-last-state-update-reads-past-the-start)) | `gofuzz/finds/zstd/huf_weights_fse_straddle_min.zst` | [patch](patches/klauspost-compress-fse-final-overread.patch) |
 | N1 | lz4_flex (Rust) 0.14.2, main 5080e9a | Rejects valid input | medium | Any frame that follows a legacy frame fails with BlockTooBig ([details](triage/lz4.md)) | `triage/lz4/legacy-then-legacy.bin` | [patch](patches/lz4_flex-legacy-frame-boundaries.patch) |
 | R1-R3 | lzma-rust2 (Rust, ~19M recent downloads) 0.26.0, main f4b1862 | Accepts invalid input | medium | XZ integrity fields not verified: Index records, Block Header sizes, Stream Footer Backward Size ([details](triage/xz.md)) | `triage/xz/lzma_rust2_xz_index_usize_mismatch.bin` | — |
-| B2 | brotli-decompressor (Rust) 6.4.2 | API error handling | low | Read/Write wrappers report a decode error once, then look like a clean EOF ([details](triage/brotli.md)) | `triage/brotli/hello_truncated.bin` | — |
+| B2 | brotli-decompressor (Rust) 6.4.2 | API error handling | low | Read/Write wrappers report a decode error once, then look like a clean EOF ([details](triage/brotli.md)) | `triage/brotli/hello_truncated.bin` | [patch](patches/brotli-decompressor-sticky-io-errors.patch) |
 | B4 | brotli.js (JS) 2.2.0 | Accepts invalid input | low | Padding bits never checked ([details](triage/brotli.md)) | `triage/brotli/empty_padding_nonzero.bin` | — |
-| G3 | pierrec/lz4 (Go) v4.1.35, v4 ef1400d | Rejects valid input | low | Block rejected when the last (literals-only) token has non-zero match-length bits ([details](triage/go.md)) | `gofuzz/finds/lz4/last_token_matchlen_nibble_min.lz4` | — |
-| L2 | lzma-rs (Rust) 0.3.0, master 1f14478 | Accepts invalid input | low | Range decoder ignores its first init byte (must be 0) ([details](triage/xz.md)) | `triage/xz/lzma_rs_rc_first_byte_nonzero.lzma.bin` | — |
-| L3 | lzma-rs (Rust) 0.3.0 | Accepts invalid input | low | Unknown-size .lzma accepted at EOF without an end marker (truncation accepted) ([details](triage/xz.md)) | `triage/xz/lzma_rs_no_eopm_unknown_size.lzma.bin` | — |
+| G3 | pierrec/lz4 (Go) v4.1.35, v4 ef1400d | Rejects valid input | low | Block rejected when the last (literals-only) token has non-zero match-length bits ([details](triage/go.md)) | `gofuzz/finds/lz4/last_token_matchlen_nibble_min.lz4` | [patch](patches/pierrec-lz4-last-token-matchlen.patch) |
+| L2 | lzma-rs (Rust) 0.3.0, master 1f14478 | Accepts invalid input | low | Range decoder ignores its first init byte (must be 0) ([details](triage/xz.md)) | `triage/xz/lzma_rs_rc_first_byte_nonzero.lzma.bin` | [patch](patches/lzma-rs-rangecoder-init-byte.patch) |
+| L3 | lzma-rs (Rust) 0.3.0 | Accepts invalid input | low | Unknown-size .lzma accepted at EOF without an end marker (truncation accepted) ([details](triage/xz.md)) | `triage/xz/lzma_rs_no_eopm_unknown_size.lzma.bin` | [patch](patches/lzma-rs-require-end-marker.patch) |
 | N2 | lz4_flex (Rust) 0.14.2, main 5080e9a | Accepts invalid input | low | Legacy block sizes parsed with modern-frame rules: size 0 silently ends the frame, high bit copies raw bytes ([details](triage/lz4.md)) | `triage/lz4/legacy-zero-blocksize.bin` | [patch](patches/lz4_flex-legacy-frame-boundaries.patch) |
 | R4 | lzma-rust2 (Rust) 0.26.0 | Accepts invalid input | low | Unknown-size .lzma: end marker accepted while the range coder is unfinished ([details](triage/xz.md)) | `triage/xz/lzma_rust2_eopm_rc_not_finished.lzma.bin` | — |
 | R5 | lzma-rust2 (Rust) XzReaderMt 0.26.0 | Rejects valid input | low | Multi-threaded reader rejects concatenated .xz streams ([details](triage/xz.md)) | `triage/xz/valid_two_streams.xz.bin` | — |
-| Z1 | ruzstd (Rust) 0.9.1, master | Accepts invalid input | low | Frame header reserved bit never checked ([details](triage/zstd.md)) | `triage/zstd/ruzstd-fhd-reserved-bit.bin` | — |
-| Z2 | ruzstd (Rust) 0.9.1, master 881ce5d | Accepts invalid input | low | 4-stream Huffman literals: per-stream symbol counts not enforced ([details](triage/zstd.md)) | `triage/zstd/huf4-stream-counts-shifted.bin` | — |
-| Z3 | ruzstd (Rust) 0.9.1, master | Accepts invalid input | low | Match offsets not checked against Window_Size; result depends on which API is used ([details](triage/zstd.md)) | `triage/zstd/ruzstd-offset-beyond-window.bin` | — |
+| Z1 | ruzstd (Rust) 0.9.1, master | Accepts invalid input | low | Frame header reserved bit never checked ([details](triage/zstd.md)) | `triage/zstd/ruzstd-fhd-reserved-bit.bin` | [patch](patches/ruzstd-fhd-reserved-bit.patch) |
+| Z2 | ruzstd (Rust) 0.9.1, master 881ce5d | Accepts invalid input | low | 4-stream Huffman literals: per-stream symbol counts not enforced ([details](triage/zstd.md)) | `triage/zstd/huf4-stream-counts-shifted.bin` | [patch](patches/ruzstd-huf4-stream-symbol-counts.patch) |
+| Z3 | ruzstd (Rust) 0.9.1, master | Accepts invalid input | low | Match offsets not checked against Window_Size; result depends on which API is used ([details](triage/zstd.md)) | `triage/zstd/ruzstd-offset-beyond-window.bin` | [patch](patches/ruzstd-offset-beyond-window.patch) |
 | Z5 | structured-zstd (Rust) 0.4.4, main c743f3f | Accepts invalid input | low | Symbol_Compression_Modes reserved bits not checked ([details](triage/zstd.md)) | `triage/zstd/sz-seq-modes-reserved-bits.bin` | — |
-| Z6 | ruzstd (Rust) 0.9.1, master | Accepts invalid input | low | Declared Frame_Content_Size never compared with decoded size ([details](triage/zstd.md)) | `triage/zstd/ruzstd-fcs-short.bin` | — |
+| Z6 | ruzstd (Rust) 0.9.1, master | Accepts invalid input | low | Declared Frame_Content_Size never compared with decoded size ([details](triage/zstd.md)) | `triage/zstd/ruzstd-fcs-short.bin` | [patch](patches/ruzstd-frame-content-size-check.patch) |
 
 Already reported upstream (confirmed, not counted above):
 

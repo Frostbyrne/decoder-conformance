@@ -5,7 +5,7 @@ name: conformance
 on:
   push:
     branches: [main]
-    paths: ["rs/**", "go/**", "js/**", "fuzz/**", "gofuzz/**", "gen_*", "driver.py", "impls_extra.txt", ".github/workflows/**"]
+    paths: ["rs/**", "go/**", "js/**", "fuzz/**", "gofuzz/**", "gen_*", "driver.py", "impls_extra.txt"]
   workflow_dispatch:
     inputs:
       fuzz_seconds:
@@ -61,7 +61,7 @@ jobs:
         with: { name: valid-stream-results, path: results/ }
 
   rust-differential-fuzz:
-    needs: corpus
+    needs: [corpus, valid-streams]
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -102,7 +102,7 @@ jobs:
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
-      max-parallel: 3
+      max-parallel: 2
       matrix:
         fmt: [zstd, lz4, xz, lzma, brotli, bzip2, snappy, snappyframe]
     steps:

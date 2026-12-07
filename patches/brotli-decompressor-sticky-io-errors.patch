@@ -1,0 +1,150 @@
+From 34d7b1fe54f9a8af0aa8f88385052f865743539f Mon Sep 17 00:00:00 2001
+From: Frostbyrne <660819+Frostbyrne@users.noreply.github.com>
+Date: Mon, 7 Dec 2026 00:29:56 -0600
+Subject: [PATCH] Keep reporting InvalidData after the first error in the io
+ wrappers
+
+DecompressorCustomIo and DecompressorWriterCustomIo hand out their
+stored InvalidData error with take(), so the error is reported once.
+Afterwards Decompressor::read returns Ok(0), which is a normal end of
+stream, and DecompressorWriter::write returns Ok(0) while close() and
+into_inner() report success. A caller that calls again after an error
+(a retry loop, an adapter that logs and continues, an async layer that
+polls again) sees a truncated or corrupt stream as complete. The
+decoder state itself already stays failed, as libbrotli's does.
+
+In the std wrappers (DecompressorCustomAlloc and
+DecompressorWriterCustomAlloc, used by Decompressor and
+DecompressorWriter) the io::Error type is known, so once the stored
+error has been returned, read, write and close return a new
+InvalidData error, and into_inner returns Err. Errors from the
+underlying reader or writer are passed through as before and stay
+retryable. The generic CustomIo types are unchanged, because producing
+a second ErrType would need an API change.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/reader.rs | 31 +++++++++++++++++++++++++++++++
+ src/writer.rs | 36 ++++++++++++++++++++++++++++++++++--
+ 2 files changed, 65 insertions(+), 2 deletions(-)
+
+diff --git a/src/reader.rs b/src/reader.rs
+index 8e8f990..982338a 100644
+--- a/src/reader.rs
++++ b/src/reader.rs
+@@ -96,6 +96,11 @@ impl<R: Read,
+                                                                          AllocU32,
+                                                                          AllocHC> {
+   	fn read(&mut self, buf: &mut [u8]) -> Result<usize, Error> {
++       if self.0.error_if_invalid_data.is_none() {
++         // The InvalidData error was already returned by an earlier call. Keep
++         // reporting it rather than Ok(0), which would look like a clean end of stream.
++         return Err(Error::new(ErrorKind::InvalidData, "Invalid Data"));
++       }
+        self.0.read(buf)
+     }
+ }
+@@ -516,3 +521,29 @@ fn test_repeated_read_returns_zero() {
+ 
+ }
+ 
++#[cfg(feature="std")]
++#[test]
++fn test_read_after_error_keeps_failing() {
++    // "hello\n" cut off after "hel", and an empty last meta-block with
++    // nonzero padding bits.
++    let inputs: [&[u8]; 2] = [b"\x8f\x02\x80\x68\x65\x6c", b"\x0e"];
++    for input in inputs.iter() {
++        let mut reader = super::Decompressor::new(std::io::Cursor::new(*input), 8000);
++        let mut buf = [0u8;5];
++        loop {
++            match reader.read(&mut buf) {
++                Ok(0) => panic!("invalid stream reported as complete"),
++                Ok(_) => {},
++                Err(e) => {
++                    assert_eq!(e.kind(), io::ErrorKind::InvalidData);
++                    break;
++                }
++            }
++        }
++        // Later reads must not return Ok(0), which looks like a clean end of stream.
++        for _ in 0..3 {
++            assert_eq!(reader.read(&mut buf).unwrap_err().kind(),
++                       io::ErrorKind::InvalidData);
++        }
++    }
++}
+diff --git a/src/writer.rs b/src/writer.rs
+index 753407f..2d04470 100644
+--- a/src/writer.rs
++++ b/src/writer.rs
+@@ -74,9 +74,10 @@ impl<W: Write,
+         &mut self.0.get_mut().0
+     }
+     pub fn into_inner(self) -> Result<W, W> {
++        let failed = self.0.error_if_invalid_data.is_none();
+         match self.0.into_inner() {
+-            Ok(w) => Ok(w.0),
+-            Err(w) => Err(w.0),
++            Ok(w) if !failed => Ok(w.0),
++            Ok(w) | Err(w) => Err(w.0),
+         }
+     }
+ }
+@@ -91,6 +92,9 @@ impl<W: Write,
+                                                                          AllocU32,
+                                                                          AllocHC> {
+   	fn write(&mut self, buf: &[u8]) -> Result<usize, Error> {
++       if self.0.error_if_invalid_data.is_none() {
++         return Err(already_failed());
++       }
+        self.0.write(buf)
+     }
+   	fn flush(&mut self) -> Result<(), Error> {
+@@ -109,10 +113,20 @@ impl<W: Write,
+                                                                          AllocU32,
+                                                                          AllocHC> {
+     pub fn close(&mut self) -> Result<(), Error>{
++        if self.0.error_if_invalid_data.is_none() {
++          return Err(already_failed());
++        }
+         self.0.close()
+     }
+ }
+ 
++// The InvalidData error was already returned by an earlier call. Keep reporting
++// it rather than Ok, which would look like the stream was decoded successfully.
++#[cfg(feature="std")]
++fn already_failed() -> Error {
++  Error::new(ErrorKind::InvalidData, "Invalid Data")
++}
++
+ 
+ #[cfg(not(any(feature="unsafe", not(feature="std"))))]
+ pub struct DecompressorWriter<W: Write>(DecompressorWriterCustomAlloc<W,
+@@ -488,4 +502,22 @@ mod test {
+         assert!(e.kind() == std::io::ErrorKind::WriteZero);
+         assert_eq!(decoder.get_ref().as_slice(), b"hello\n");
+     }
++
++    #[test]
++    fn error_after_failure() {
++        use std::io::ErrorKind::InvalidData;
++        // An empty last meta-block with nonzero padding bits: write fails.
++        let mut decoder = DecompressorWriter::new(Vec::new(), 0);
++        assert_eq!(decoder.write_all(b"\x0e").unwrap_err().kind(), InvalidData);
++        assert_eq!(decoder.write(b"\x0e").unwrap_err().kind(), InvalidData);
++        assert_eq!(decoder.close().unwrap_err().kind(), InvalidData);
++        assert!(decoder.into_inner().is_err());
++
++        // "hello\n" cut off after "hel": close fails.
++        let mut decoder = DecompressorWriter::new(Vec::new(), 0);
++        decoder.write_all(b"\x8f\x02\x80\x68\x65\x6c").unwrap();
++        assert_eq!(decoder.close().unwrap_err().kind(), InvalidData);
++        assert_eq!(decoder.close().unwrap_err().kind(), InvalidData);
++        assert!(decoder.into_inner().is_err());
++    }
+ }
+-- 
+2.55.0
+

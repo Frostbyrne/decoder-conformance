@@ -45,7 +45,7 @@ footer { margin-top:3rem; font-size:.85rem; color:var(--muted); border-top:1px s
 <div class="stats">
 <div><b>17</b>confirmed findings</div>
 <div><b>5</b>wrong output or valid input rejected</div>
-<div><b>3</b>patches with tests</div>
+<div><b>12</b>patches with tests</div>
 <div><b>~1,900</b>reference streams</div>
 </div>
 <p>Every finding has a minimized reproducer, was checked against the C reference and the format specification, and was checked against each project's current main branch and issue tracker. <a href="https://github.com/Frostbyrne/decoder-conformance">Repository, reports, repros and patches</a>.</p>
@@ -66,7 +66,7 @@ footer { margin-top:3rem; font-size:.85rem; color:var(--muted); border-top:1px s
   <p class="impl">klauspost/compress (Go) zstd · <span class="ver">v1.20.5, master e4d2d7d</span> · zstd</p>
   <p>RFC 8878 §4.2.1.2 says missing bits are zero and the two final states are then emitted; libzstd does this. klauspost returns &#x27;fse decompress returned: unexpected EOF&#x27;. A 24-byte frame that zstd -d, ruzstd and fzstd decode to 16×0x9f is rejected.</p>
   <code class="hex">28b52ffd20107d000002c10207e00f20504a4a29ffff0100</code>
-  <p class="links"><a href="https://github.com/Frostbyrne/decoder-conformance/blob/main/triage/go.md">triage report</a> · repro <code>gofuzz/finds/zstd/huf_weights_fse_straddle_min.zst</code> · upstream: new</p>
+  <p class="links"><a href="https://github.com/Frostbyrne/decoder-conformance/blob/main/triage/go.md">triage report</a> · repro <code>gofuzz/finds/zstd/huf_weights_fse_straddle_min.zst</code> · <a href="https://github.com/Frostbyrne/decoder-conformance/blob/main/patches/klauspost-compress-fse-final-overread.patch">patch</a> · upstream: new</p>
 </article>
 <article class="finding sev-medium" id="n1">
   <header><span class="fid">N1</span><span class="cls cls-rejects-valid">Rejects valid input</span><span class="sev">medium</span></header>
@@ -90,7 +90,7 @@ footer { margin-top:3rem; font-size:.85rem; color:var(--muted); border-top:1px s
   <p class="impl">brotli-decompressor (Rust) · <span class="ver">6.4.2</span> · brotli</p>
   <p>read() gives Ok(n), Err(InvalidData), Ok(0)…; write_all errors then close() returns Ok. Callers that retry get truncated output.</p>
   <code class="hex">8f028068656c</code>
-  <p class="links"><a href="https://github.com/Frostbyrne/decoder-conformance/blob/main/triage/brotli.md">triage report</a> · repro <code>triage/brotli/hello_truncated.bin</code> · upstream: new</p>
+  <p class="links"><a href="https://github.com/Frostbyrne/decoder-conformance/blob/main/triage/brotli.md">triage report</a> · repro <code>triage/brotli/hello_truncated.bin</code> · <a href="https://github.com/Frostbyrne/decoder-conformance/blob/main/patches/brotli-decompressor-sticky-io-errors.patch">patch</a> · upstream: new</p>
 </article>
 <article class="finding sev-low" id="b4">
   <header><span class="fid">B4</span><span class="cls cls-accepts-invalid">Accepts invalid input</span><span class="sev">low</span></header>
@@ -106,7 +106,7 @@ footer { margin-top:3rem; font-size:.85rem; color:var(--muted); border-top:1px s
   <p class="impl">pierrec/lz4 (Go) · <span class="ver">v4.1.35, v4 ef1400d</span> · lz4</p>
   <p>The block format says those bits are unused and decoders ignore them; liblz4 and lz4 -d do. pierrec returns &#x27;invalid source or destination buffer too short&#x27;.</p>
   <code class="hex">04224d186040820e0000004f61626364040004 5f 6461626364 00000000</code>
-  <p class="links"><a href="https://github.com/Frostbyrne/decoder-conformance/blob/main/triage/go.md">triage report</a> · repro <code>gofuzz/finds/lz4/last_token_matchlen_nibble_min.lz4</code> · upstream: new</p>
+  <p class="links"><a href="https://github.com/Frostbyrne/decoder-conformance/blob/main/triage/go.md">triage report</a> · repro <code>gofuzz/finds/lz4/last_token_matchlen_nibble_min.lz4</code> · <a href="https://github.com/Frostbyrne/decoder-conformance/blob/main/patches/pierrec-lz4-last-token-matchlen.patch">patch</a> · upstream: new</p>
 </article>
 <article class="finding sev-low" id="l2">
   <header><span class="fid">L2</span><span class="cls cls-accepts-invalid">Accepts invalid input</span><span class="sev">low</span></header>
@@ -114,7 +114,7 @@ footer { margin-top:3rem; font-size:.85rem; color:var(--muted); border-top:1px s
   <p class="impl">lzma-rs (Rust) · <span class="ver">0.3.0, master 1f14478</span> · lzma/xz</p>
   <p>liblzma and lzma-rust2 treat a non-zero first byte as corruption. Affects .lzma and every compressed LZMA2 chunk.</p>
   
-  <p class="links"><a href="https://github.com/Frostbyrne/decoder-conformance/blob/main/triage/xz.md">triage report</a> · repro <code>triage/xz/lzma_rs_rc_first_byte_nonzero.lzma.bin</code> · upstream: new</p>
+  <p class="links"><a href="https://github.com/Frostbyrne/decoder-conformance/blob/main/triage/xz.md">triage report</a> · repro <code>triage/xz/lzma_rs_rc_first_byte_nonzero.lzma.bin</code> · <a href="https://github.com/Frostbyrne/decoder-conformance/blob/main/patches/lzma-rs-rangecoder-init-byte.patch">patch</a> · upstream: new</p>
 </article>
 <article class="finding sev-low" id="l3">
   <header><span class="fid">L3</span><span class="cls cls-accepts-invalid">Accepts invalid input</span><span class="sev">low</span></header>
@@ -122,7 +122,7 @@ footer { margin-top:3rem; font-size:.85rem; color:var(--muted); border-top:1px s
   <p class="impl">lzma-rs (Rust) · <span class="ver">0.3.0</span> · lzma</p>
   <p>Contradicts the crate&#x27;s own UnpackedSize documentation.</p>
   
-  <p class="links"><a href="https://github.com/Frostbyrne/decoder-conformance/blob/main/triage/xz.md">triage report</a> · repro <code>triage/xz/lzma_rs_no_eopm_unknown_size.lzma.bin</code> · upstream: new</p>
+  <p class="links"><a href="https://github.com/Frostbyrne/decoder-conformance/blob/main/triage/xz.md">triage report</a> · repro <code>triage/xz/lzma_rs_no_eopm_unknown_size.lzma.bin</code> · <a href="https://github.com/Frostbyrne/decoder-conformance/blob/main/patches/lzma-rs-require-end-marker.patch">patch</a> · upstream: new</p>
 </article>
 <article class="finding sev-low" id="n2">
   <header><span class="fid">N2</span><span class="cls cls-accepts-invalid">Accepts invalid input</span><span class="sev">low</span></header>
@@ -154,7 +154,7 @@ footer { margin-top:3rem; font-size:.85rem; color:var(--muted); border-top:1px s
   <p class="impl">ruzstd (Rust) · <span class="ver">0.9.1, master</span> · zstd</p>
   <p>Issue #140 was closed as completed but master still accepts the frame.</p>
   
-  <p class="links"><a href="https://github.com/Frostbyrne/decoder-conformance/blob/main/triage/zstd.md">triage report</a> · repro <code>triage/zstd/ruzstd-fhd-reserved-bit.bin</code> · upstream: #140 (closed, unfixed)</p>
+  <p class="links"><a href="https://github.com/Frostbyrne/decoder-conformance/blob/main/triage/zstd.md">triage report</a> · repro <code>triage/zstd/ruzstd-fhd-reserved-bit.bin</code> · <a href="https://github.com/Frostbyrne/decoder-conformance/blob/main/patches/ruzstd-fhd-reserved-bit.patch">patch</a> · upstream: #140 (closed, unfixed)</p>
 </article>
 <article class="finding sev-low" id="z2">
   <header><span class="fid">Z2</span><span class="cls cls-accepts-invalid">Accepts invalid input</span><span class="sev">low</span></header>
@@ -162,7 +162,7 @@ footer { margin-top:3rem; font-size:.85rem; color:var(--muted); border-top:1px s
   <p class="impl">ruzstd (Rust) · <span class="ver">0.9.1, master 881ce5d</span> · zstd</p>
   <p>Only the total regenerated size is checked; the spec fixes each stream&#x27;s count at (Regenerated_Size+3)/4.</p>
   
-  <p class="links"><a href="https://github.com/Frostbyrne/decoder-conformance/blob/main/triage/zstd.md">triage report</a> · repro <code>triage/zstd/huf4-stream-counts-shifted.bin</code> · upstream: new</p>
+  <p class="links"><a href="https://github.com/Frostbyrne/decoder-conformance/blob/main/triage/zstd.md">triage report</a> · repro <code>triage/zstd/huf4-stream-counts-shifted.bin</code> · <a href="https://github.com/Frostbyrne/decoder-conformance/blob/main/patches/ruzstd-huf4-stream-symbol-counts.patch">patch</a> · upstream: new</p>
 </article>
 <article class="finding sev-low" id="z3">
   <header><span class="fid">Z3</span><span class="cls cls-accepts-invalid">Accepts invalid input</span><span class="sev">low</span></header>
@@ -170,7 +170,7 @@ footer { margin-top:3rem; font-size:.85rem; color:var(--muted); border-top:1px s
   <p class="impl">ruzstd (Rust) · <span class="ver">0.9.1, master</span> · zstd</p>
   <p>FrameDecoder accepts, StreamingDecoder fails with a misleading error. libzstd also accepts this frame, so this is spec-only.</p>
   
-  <p class="links"><a href="https://github.com/Frostbyrne/decoder-conformance/blob/main/triage/zstd.md">triage report</a> · repro <code>triage/zstd/ruzstd-offset-beyond-window.bin</code> · upstream: new</p>
+  <p class="links"><a href="https://github.com/Frostbyrne/decoder-conformance/blob/main/triage/zstd.md">triage report</a> · repro <code>triage/zstd/ruzstd-offset-beyond-window.bin</code> · <a href="https://github.com/Frostbyrne/decoder-conformance/blob/main/patches/ruzstd-offset-beyond-window.patch">patch</a> · upstream: new</p>
 </article>
 <article class="finding sev-low" id="z5">
   <header><span class="fid">Z5</span><span class="cls cls-accepts-invalid">Accepts invalid input</span><span class="sev">low</span></header>
@@ -186,7 +186,7 @@ footer { margin-top:3rem; font-size:.85rem; color:var(--muted); border-top:1px s
   <p class="impl">ruzstd (Rust) · <span class="ver">0.9.1, master</span> · zstd</p>
   <p>Frames that decode to fewer or more bytes than declared are accepted.</p>
   
-  <p class="links"><a href="https://github.com/Frostbyrne/decoder-conformance/blob/main/triage/zstd.md">triage report</a> · repro <code>triage/zstd/ruzstd-fcs-short.bin</code> · upstream: new</p>
+  <p class="links"><a href="https://github.com/Frostbyrne/decoder-conformance/blob/main/triage/zstd.md">triage report</a> · repro <code>triage/zstd/ruzstd-fcs-short.bin</code> · <a href="https://github.com/Frostbyrne/decoder-conformance/blob/main/patches/ruzstd-frame-content-size-check.patch">patch</a> · upstream: new</p>
 </article>
 
 <h2>Already reported upstream</h2>

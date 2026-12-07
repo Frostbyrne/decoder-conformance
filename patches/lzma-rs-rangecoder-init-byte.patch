@@ -1,0 +1,219 @@
+From efd0b801eba8d748c6744b31e604804103250e2d Mon Sep 17 00:00:00 2001
+From: Frostbyrne <660819+Frostbyrne@users.noreply.github.com>
+Date: Sun, 6 Dec 2026 23:26:10 -0600
+Subject: [PATCH] Reject a non-zero first byte in the range decoder input
+
+The LZMA range decoder starts with 5 input bytes: one byte that the
+encoder always writes as 0, then the 32-bit initial code. RangeDecoder::new
+discarded the first byte, so corrupt .lzma files and LZMA2 chunks in .xz
+files with a non-zero first byte were decoded as if it were 0.
+
+The LZMA SDK reference decoder (CRangeDecoder::Init in LzmaSpec.cpp)
+marks such input as corrupted, liblzma returns LZMA_DATA_ERROR
+("Compressed data is corrupt"), and other decoders reject it too.
+
+RangeDecoder::new now returns an InvalidData error for a non-zero first
+byte. The one-shot LZMA and LZMA2 decoders report it as an LzmaError
+instead of "input too short", and the streaming decoder treats it as
+fatal instead of waiting for more input.
+
+test_stream_corrupted now fails at this check, before it reaches the
+"beyond output size" error it used to report.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/decode/lzma.rs       |  6 ++++--
+ src/decode/lzma2.rs      |  7 +++++--
+ src/decode/rangecoder.rs |  9 ++++++++-
+ src/decode/stream.rs     | 17 ++++++++++------
+ tests/lzma.rs            | 42 ++++++++++++++++++++++++++++++++++++++++
+ tests/xz.rs              | 27 ++++++++++++++++++++++++++
+ 6 files changed, 97 insertions(+), 11 deletions(-)
+
+diff --git a/src/decode/lzma.rs b/src/decode/lzma.rs
+index bbb98e1..ef70c0d 100644
+--- a/src/decode/lzma.rs
++++ b/src/decode/lzma.rs
+@@ -640,8 +640,10 @@ impl LzmaDecoder {
+         let mut output =
+             LzCircularBuffer::from_stream(output, self.params.dict_size as usize, self.memlimit);
+ 
+-        let mut rangecoder = RangeDecoder::new(input)
+-            .map_err(|e| error::Error::LzmaError(format!("LZMA stream too short: {}", e)))?;
++        let mut rangecoder = RangeDecoder::new(input).map_err(|e| match e.kind() {
++            io::ErrorKind::InvalidData => error::Error::LzmaError(e.to_string()),
++            _ => error::Error::LzmaError(format!("LZMA stream too short: {}", e)),
++        })?;
+         self.state.process(&mut output, &mut rangecoder)?;
+         output.finish()?;
+         Ok(())
+diff --git a/src/decode/lzma2.rs b/src/decode/lzma2.rs
+index 24f7518..eedbcdf 100644
+--- a/src/decode/lzma2.rs
++++ b/src/decode/lzma2.rs
+@@ -187,8 +187,11 @@ impl Lzma2Decoder {
+             .set_unpacked_size(Some(unpacked_size + accum.len() as u64));
+ 
+         let mut taken = input.take(packed_size);
+-        let mut rangecoder = rangecoder::RangeDecoder::new(&mut taken)
+-            .map_err(|e| error::Error::LzmaError(format!("LZMA input too short: {}", e)))?;
++        let mut rangecoder =
++            rangecoder::RangeDecoder::new(&mut taken).map_err(|e| match e.kind() {
++                io::ErrorKind::InvalidData => error::Error::LzmaError(e.to_string()),
++                _ => error::Error::LzmaError(format!("LZMA input too short: {}", e)),
++            })?;
+         self.lzma_state.process(accum, &mut rangecoder)
+     }
+ 
+diff --git a/src/decode/rangecoder.rs b/src/decode/rangecoder.rs
+index 065d70b..12493d6 100644
+--- a/src/decode/rangecoder.rs
++++ b/src/decode/rangecoder.rs
+@@ -23,7 +23,14 @@ where
+             range: 0xFFFF_FFFF,
+             code: 0,
+         };
+-        let _ = dec.stream.read_u8()?;
++        // The first byte of a range-coded stream is always zero: any other value
++        // means the data is corrupted (see `CRangeDecoder::Init` in the LZMA SDK).
++        if dec.stream.read_u8()? != 0 {
++            return Err(io::Error::new(
++                io::ErrorKind::InvalidData,
++                "range decoder first byte is not zero",
++            ));
++        }
+         dec.code = dec.stream.read_u32::<BigEndian>()?;
+         lzma_debug!("0 {{ range: {:08x}, code: {:08x} }}", dec.range, dec.code);
+         Ok(dec)
+diff --git a/src/decode/stream.rs b/src/decode/stream.rs
+index a570f94..9e6dd68 100644
+--- a/src/decode/stream.rs
++++ b/src/decode/stream.rs
+@@ -169,17 +169,20 @@ where
+                 );
+                 // The RangeDecoder is only kept temporarily as we are processing
+                 // chunks of data.
+-                if let Ok(rangecoder) = RangeDecoder::new(&mut input) {
+-                    Ok(State::Data(Box::new(RunState {
++                match RangeDecoder::new(&mut input) {
++                    Ok(rangecoder) => Ok(State::Data(Box::new(RunState {
+                         decoder,
+                         output,
+                         range: rangecoder.range,
+                         code: rangecoder.code,
+-                    })))
+-                } else {
++                    }))),
++                    // Corrupted range coder initialization. Don't retry.
++                    Err(e) if e.kind() == io::ErrorKind::InvalidData => {
++                        Err(Error::LzmaError(e.to_string()))
++                    }
+                     // Failed to create a RangeDecoder because we need more data,
+                     // try again later.
+-                    Ok(State::Header(output.into_output()))
++                    Err(_) => Ok(State::Header(output.into_output())),
+                 }
+             }
+             // Failed to read_header() because we need more data, try again later.
+@@ -464,7 +467,9 @@ mod test {
+         let err = stream
+             .write_all(b"corrupted bytes here corrupted bytes here")
+             .unwrap_err();
+-        assert!(err.to_string().contains("beyond output size"));
++        assert!(err
++            .to_string()
++            .contains("range decoder first byte is not zero"));
+         let err = stream.finish().unwrap_err();
+         assert!(err
+             .to_string()
+diff --git a/tests/lzma.rs b/tests/lzma.rs
+index 287f20a..05e2ef3 100644
+--- a/tests/lzma.rs
++++ b/tests/lzma.rs
+@@ -219,6 +219,48 @@ fn decompress_hello_world() {
+     );
+ }
+ 
++#[test]
++fn decompress_range_coder_first_byte_not_zero() {
++    #[cfg(feature = "enable_logging")]
++    let _ = env_logger::try_init();
++    // "hello\n" compressed with `xz --format=lzma`
++    let mut compressed = *b"\x5d\x00\x00\x80\x00\xff\xff\xff\xff\xff\xff\xff\xff\x00\x34\x19\
++          \x49\xee\x8d\xdd\x3d\x3a\xdf\xff\xff\xdd\x12\x00\x00";
++    assert_decomp_eq(&compressed, b"hello\n", /* compare_to_liblzma */ true);
++
++    // The first byte of the range coder data must be zero.
++    compressed[13] = 0x80;
++    assert!(lzma::decompress(&compressed).is_err());
++
++    let mut decomp: Vec<u8> = Vec::new();
++    let error = lzma_rs::lzma_decompress(&mut &compressed[..], &mut decomp).unwrap_err();
++    assert!(
++        error
++            .to_string()
++            .contains("range decoder first byte is not zero"),
++        "{}",
++        error
++    );
++
++    #[cfg(feature = "stream")]
++    {
++        for chunk_size in [1, compressed.len()] {
++            let mut stream = lzma_rs::decompress::Stream::new(Vec::new());
++            let error = compressed
++                .chunks(chunk_size)
++                .try_for_each(|chunk| stream.write_all(chunk))
++                .unwrap_err();
++            assert!(
++                error
++                    .to_string()
++                    .contains("range decoder first byte is not zero"),
++                "{}",
++                error
++            );
++        }
++    }
++}
++
+ #[test]
+ fn decompress_huge_dict() {
+     // Hello world with a dictionary of size 0x7F7F7F7F
+diff --git a/tests/xz.rs b/tests/xz.rs
+index d624185..e874c89 100644
+--- a/tests/xz.rs
++++ b/tests/xz.rs
+@@ -144,3 +144,30 @@ fn test_xz_block_check_crc32_invalid() {
+         "xz error: Invalid footer CRC32: expected 0x01234567 but got 0x8b0d303e"
+     )
+ }
++
++#[test]
++fn test_xz_range_coder_first_byte_not_zero() {
++    #[cfg(feature = "enable_logging")]
++    let _ = env_logger::try_init();
++    // 40 times 'a', compressed with `xz --check=none`
++    let mut compressed = *b"\xfd\x37\x7a\x58\x5a\x00\x00\x00\xff\x12\xd9\x41\x04\xc0\x0e\x28\
++          \x21\x01\x16\x00\x00\x00\x00\x00\x00\x00\x00\x00\xf4\xf8\xba\xf6\
++          \xe0\x00\x27\x00\x06\x5d\x00\x30\xee\x26\x00\x00\x00\x00\x00\x00\
++          \x00\x01\x22\x28\xf1\x5b\x81\xb2\x06\x72\x9e\x7a\x01\x00\x00\x00\
++          \x00\x00\x59\x5a";
++    let mut decomp: Vec<u8> = Vec::new();
++    lzma_rs::xz_decompress(&mut &compressed[..], &mut decomp).unwrap();
++    assert_eq!(decomp, [b'a'; 40]);
++
++    // The first byte of the range coder data in an LZMA2 chunk must be zero.
++    compressed[0x26] = 0x80;
++    let mut decomp: Vec<u8> = Vec::new();
++    let error = lzma_rs::xz_decompress(&mut &compressed[..], &mut decomp).unwrap_err();
++    assert!(
++        error
++            .to_string()
++            .contains("range decoder first byte is not zero"),
++        "{}",
++        error
++    );
++}
+-- 
+2.55.0
+
