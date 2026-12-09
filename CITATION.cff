@@ -9,3 +9,4 @@ license: MIT
 version: "1.0.0"
 date-released: "2026-12-07"
 keywords: [zstd, lz4, xz, lzma, brotli, compression, differential-testing, fuzzing, conformance]
+doi: "10.5281/zenodo.25011720"
