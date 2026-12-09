@@ -1,5 +1,7 @@
 # Decoder conformance: zstd, LZ4, xz/LZMA and brotli outside the C reference
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25011720.svg)](https://doi.org/10.5281/zenodo.25011720)
+
 Differential testing of 17 pure-Rust, pure-Go and pure-JavaScript decoders against the reference C
 libraries (libzstd, liblz4, liblzma, libbrotli), plus Go's bzip2 and snappy decoders. It combines a valid-stream
 corpus encoded by the reference CLIs with mutation-based differential fuzzing. Every finding below has a minimized
