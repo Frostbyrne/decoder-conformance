@@ -21,3 +21,4 @@ Not contacted:
 - Duplicates already tracked upstream (see README): no new reports filed.
 | 2026-12-07 | klauspost/compress | G2: maintainer confirmed and invited a PR → PR opened | https://github.com/klauspost/compress/pull/1387 | open |
 | 2026-12-07 | KillingSpark/zstd-rs | Z1: #140 reopened by its author; fix PR #142 by them (our patch superseded) | https://github.com/KillingSpark/zstd-rs/pull/142 | upstream fixing |
+| 2026-12-12 | pierrec/lz4 | G3: FIXED by the maintainer's PR #332 (merged 115a936); #328 closed as completed. Verified: the minimized frame decodes to the 32 expected bytes at 115a936; v4.1.35 rejects it. Thanked once. | https://github.com/pierrec/lz4/pull/332 | fixed |
